@@ -1,0 +1,68 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kern8 · Planungslabor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142f40;background:#eef3f4;font:16px/1.5 system-ui,sans-serif}main{max-width:1020px;margin:auto;padding:26px 4%}header{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;letter-spacing:1px;color:#09675d}h1{font-size:clamp(29px,5vw,47px);letter-spacing:-.04em;line-height:1.08;margin:26px 0 12px}p{margin:8px 0 18px;max-width:780px}h2{font-size:21px;margin:0 0 14px}small,.note{font-size:14px;color:#49616d}section{background:white;border:1px solid #d5e0e0;border-radius:14px;padding:22px;margin-top:18px}button{background:#fff;border:1px solid #aebfc2;padding:10px 15px;border-radius:9px;color:#123442;cursor:pointer;font:inherit;font-weight:600}button[aria-pressed=true]{background:#10685f;color:#fff;border-color:#10685f}nav{display:flex;flex-wrap:wrap;gap:8px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px 30px;margin:16px 0}label{font-weight:600;font-size:14px}output{float:right;color:#00665d}input{width:100%;accent-color:#14766c;margin:12px 0 0}.dark{background:#102e41;color:white;border:0}.dark small{color:#b4d7da}.dark b{font-size:26px;display:block;color:#89e3c9;letter-spacing:-.02em}article{padding:14px 0;border-top:1px solid #e0e8e8}.line{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}.bar{height:36px;background:#edf2f2;display:flex;gap:0;overflow:hidden;border-radius:5px;margin:10px 0}.bar span{display:grid;place-items:center;min-width:0;font-size:13px;font-weight:650;color:white;overflow:hidden;border-right:1px solid white}.bar .late{background-image:repeating-linear-gradient(130deg,#0002 0 5px,transparent 5px 10px)}.key{display:inline-block;background:var(--bg);height:10px;width:10px;border-radius:2px;margin:0 5px 0 9px}.key:first-child{margin-left:0}summary{cursor:pointer;font-weight:600}footer{margin:22px auto;color:#4f626d;font-size:13px}a{color:#0a655f} @media(max-width:620px){main{padding:18px 13px}.grid{grid-template-columns:1fr;gap:10px}section{padding:15px}button{font-size:14px}header{font-size:11px}.line{gap:4px}small,.note{font-size:13px}.dark b{font-size:22px}}
+</style>
+<main><header><span>KERN8 &nbsp; / &nbsp; 0.2</span><span>LOKALE SIMULATION</span></header>
+<h1>Welcher Auftrag kommt zuerst?</h1>
+<p>Ein Modell, ein aktiver Platz, mehrere Aufträge. Vergleiche vier Reihenfolgen und prüfe, was passiert, wenn der Cache weniger hilft als erwartet.</p>
+<nav><button id="office">Sechs Aufträge</button><button id="stress">Cache-Ausfall</button><button id="zero">Keine gemeinsamen Texte</button></nav>
+<section><h2 id="title"></h2><p id="desc" class="note"></p>
+<div class="grid">
+<label>Erwartete Wiederverwendung <output id="outE"></output><input id="E" type="range" min="0" max="100" step="5"></label>
+<label>Simulierte Wiederverwendung <output id="outR"></output><input id="R" type="range" min="0" max="100" step="5"></label>
+<label>Eingabe · Tokens/s <output id="outP"></output><input id="P" type="range" min="25" max="1500" step="25"></label>
+<label>Ausgabe · Tokens/s <output id="outD"></output><input id="D" type="range" min="5" max="1000" step="5"></label>
+</div><small>Die erste Einstellung bestimmt den Plan. Die zweite prüft dieselbe Reihenfolge unter veränderten Bedingungen. Die Beispielwerte sind frei gewählt.</small></section>
+<section class="dark" aria-live="polite"><small id="metric"></small><b id="value"></b><div id="report"></div></section>
+<section><h2>Simulierte Ausführung</h2><div class="note" id="key"></div><div id="charts"></div><small>Die Breite zeigt die jeweilige Dauer. Schraffierte Abschnitte verfehlen die Frist. Die Farben unterscheiden die Eingabetexte. Die Zahlen geben die Auftragsnummer an.</small></section>
+<section><details open><summary>Was die Verfahren optimieren</summary><p><b>Eingangsfolge</b> arbeitet die Liste von oben nach unten ab. <b>Cache zuerst</b> nimmt jeweils den Auftrag mit dem längsten wiederverwendbaren Textanfang.</p><p><b>Fristen</b> prüft alle Reihenfolgen und maximiert zuerst die Punkte für rechtzeitige Antworten, danach die Anzahl eingehaltener Fristen. Bei Gleichstand zählen Dauer und gewichtete Wartezeit.</p><p><b>Robust</b> bewertet jede Reihenfolge zusätzlich bei vollständigem Cache-Verlust. Zuerst zählen die dann erreichbaren Punkte und Fristen. Erst bei Gleichstand entscheidet die normale Bewertung. Die Simulation zeigt den ersten Plan. Der C-Client plant nach jeder Antwort neu.</p></details>
+<details><summary>Modellannahmen und Grenzen</summary><p id="details"></p><p>Die Eingabezeit ergibt sich aus den neu zu verarbeitenden Tokens geteilt durch den Eingabedurchsatz. Dazu kommen die Zeit für alle reservierten Ausgabetokens und ein fester Zuschlag. Beide Zeiten werden separat auf volle Millisekunden aufgerundet. Die Simulation ermittelt weder echte Modellqualität noch Grafikspeicher oder GPU-Leistung.</p></details></section>
+<footer>Offline-Rechner · Keine Datenübermittlung · Zum Zurücksetzen das Szenario erneut auswählen.</footer></main>
+<script>
+const $=id=>document.getElementById(id),fmt=x=>x.toLocaleString('de-DE'),names=['Eingangsfolge','Cache zuerst','Fristen','Robust'],colors=['#116b65','#345e99','#af541a'];
+let tasks,all,mode,extra;
+function perms(a){if(!a.length)return [[]];return a.flatMap(i=>perms(a.filter(k=>i!==k)).map(z=>[i,...z]))}
+function preset(m){
+ mode=m;let stress=m==='stress';extra=stress?0:50;
+ for(let k of ['office','stress','zero'])$(k).setAttribute('aria-pressed',String(m===k));
+ $('title').textContent=stress?'Was kostet eine falsche Annahme?':m==='zero'?'Kontrollversuch ohne Cache-Vorteil':'Eine kurze Anfrage wartet hinter fünf langen';
+ $('desc').textContent=stress?'Aufträge 1 und 2 teilen 90 von 100 Tokens. Auftrag 3 ist kürzer. Die Planung erwartet volle Wiederverwendung, die Ausführung beginnt ohne Cache-Vorteil.':m==='zero'?'Alle sechs Eingaben sind verschieden. Die Reihenfolge kann nur die Wartezeit einzelner Aufträge beeinflussen.':'Zwei Agenten arbeiten an je einem Dokument. Ein dritter braucht innerhalb von vier Sekunden eine kurze Antwort. Nur ein Auftrag läuft gleichzeitig.';
+ tasks=stress?[[100,1,135,5,0],[100,1,135,5,0],[30,1,160,4,2]]:Array.from({length:6},(_,i)=>i===5?[220,32,4000,10,2]:[1800,96,55000,1,i%2]);
+ $('details').textContent=stress?'Zwei Aufträge mit je 100 Eingabe- und einem Ausgabetoken. Frist 135 ms, Gewicht 5. Der dritte hat 30 Eingabetokens, ein Ausgabetoken, 160 ms Frist und Gewicht 4. Kein Zuschlag.':'Fünf Aufträge mit je 1.800 Eingabe- und 96 Ausgabetokens, Frist 55 s, Gewicht 1. Auftrag 6 hat 220 Eingabe- und 32 Ausgabetokens, Frist 4 s, Gewicht 10. Zuschlag 50 ms pro Auftrag. '+(m==='zero'?'Kein gemeinsamer Anfang.':'Gleiches Dokument teilt 1.700 Tokens, sonst sind 40 Tokens gemeinsam.');
+ $('key').innerHTML=colors.map((c,i)=>stress&&i===1?'':'<i class="key" style="--bg:'+c+'"></i>'+['Agent A','Agent B','Kurzauftrag'][i]).join('');
+ $('P').value=stress?1000:250;$('D').value=stress?1000:20;$('E').value=100;$('R').value=stress?0:100;
+ all=perms(tasks.map((_,i)=>i));draw();
+}
+function saved(i,j,r){
+ if(i===undefined||mode==='zero')return 0;
+ let same=tasks[i][4]===tasks[j][4];
+ return Math.floor((mode==='stress'?(same?90:0):(same?1700:40))*r/100);
+}
+function score(order,r){
+ let time=0,points=0,hit=0,wait=0,total=0,parts=[];
+ for(let [k,i] of order.entries()){
+ let [n,o,d,w,c]=tasks[i],fresh=n-saved(order[k-1],i,r);
+ let duration=Math.ceil(fresh*1000/+$('P').value)+Math.ceil(o*1000/+$('D').value)+extra;
+ time+=duration;total+=fresh;wait+=time*w;
+ if(time<=d){hit++;points+=w}
+ parts.push({i,c,duration,late:time>d});
+ }
+ return {order,parts,time,total,points,hit,rank:[-points,-hit,time,wait]};
+}
+function less(a,b){for(let i=0;i<a.length;i++){if(a[i]!=b[i])return a[i]<b[i]}return false}
+function draw(){
+ for(let k of ['P','D','E','R'])$('out'+k).textContent=fmt(+$(k).value)+('ER'.includes(k)?' %':'');
+ let e=+$('E').value,r=+$('R').value,greedy=[],left=all[0].slice(),best,rob;
+ while(left.length){let gain=i=>saved(greedy[greedy.length-1],i,e);let p=left.reduce((a,b)=>gain(b)>gain(a)?b:a);greedy.push(p);left.splice(left.indexOf(p),1)}
+ for(let order of all){let v=score(order,e),cold=score(order,0);v.guard=cold.rank.slice(0,2).concat(v.rank);
+ if(!best||less(v.rank,best.rank))best=v;if(!rob||less(v.guard,rob.guard))rob=v;}
+ let rows=[all[0],greedy,best.order,rob.order].map(x=>score(x,r)),max=Math.max(...rows.map(x=>x.time));
+ let f=rows[0],b=rows[2],g=rows[3],delta=100*(1-b.total/f.total);
+ $('metric').textContent=mode==='stress'?'Robust im Vergleich zur Fristenplanung':'Fristenplanung im Vergleich zur Eingangsfolge';
+ $('value').textContent=mode==='stress'?g.points+' statt '+b.points+' Punkte':delta.toFixed(1).replace('.',',')+' % weniger Eingabetokens neu berechnet';
+ $('report').textContent=mode==='stress'?'Im gewählten Szenario erreicht der robuste Plan '+g.hit+' von 3 Fristen.':'Eingehaltene Fristen · '+b.hit+' von 6 gegenüber '+f.hit+' von 6. Reine Cache-Strategie · '+rows[1].hit+' von 6.';
+ $('charts').innerHTML=rows.map((x,i)=>'<article><div class="line"><b>'+names[i]+'</b><small>'+x.hit+'/'+tasks.length+' Fristen · '+x.points+' Punkte · '+fmt(x.time)+' ms</small></div><div class="bar">'+x.parts.map(z=>'<span class="'+(z.late?'late':'')+'" style="background-color:'+colors[z.c]+';width:'+z.duration/max*100+'%">'+(z.duration/max>.038?z.i+1:'')+'</span>').join('')+'</div><small>'+x.order.map(j=>j+1).join(' → ')+' &nbsp; · &nbsp; '+fmt(x.total)+' neue Eingabetokens</small></article>').join('');
+}
+for(let k of ['office','stress','zero'])$(k).onclick=()=>preset(k);
+for(let elem of document.querySelectorAll('input'))elem.oninput=draw;preset('office');
+</script></html>

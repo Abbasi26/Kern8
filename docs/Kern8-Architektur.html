@@ -1,0 +1,153 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kern8 · Entwurf einer lokalen LLM-Schnittstelle für 8 GB</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e6eeef;color:#142d40;font:16px/1.48 'Liberation Sans',Arial,sans-serif}
+main{width:min(900px,100%);margin:auto}section{background:white;margin:20px auto;padding:5.7%;border-top:5px solid #096b65;position:relative}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer,.eyebrow{font:700 12px/1.4 monospace;text-transform:uppercase;letter-spacing:1.3px;color:#10655f}
+header{margin-bottom:28px}footer{margin-top:24px;padding-top:12px;border-top:1px solid #b9cdce;color:#516673;font-size:11px}
+h1,h2,h3,p{margin:0 0 12px}h1,h2{letter-spacing:-.035em;line-height:1.07}h1{font-size:clamp(34px,6vw,54px)}h2{font-size:clamp(30px,5vw,39px)}
+h3{font-size:19px;margin:21px 0 6px}a{color:#08685f;text-decoration-thickness:1px;text-underline-offset:3px}p.lead{font-size:19px;color:#455d69;margin:15px 0 21px}
+.dark,.box,.node{padding:16px 19px;border-radius:8px}.box{background:#e8f5f1;margin:15px 0}.dark{background:#102e41;color:white;margin:17px 0}.dark .eyebrow{color:#87e8cb}.dark p:last-child,.box p:last-child,.node p:last-child{margin:0}
+.grid,.stats,.refs{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.stats{grid-template-columns:repeat(3,1fr);margin:22px 0}.stats div{border-top:2px solid #139583;padding:10px 0;font-size:14px}.stats b{font-size:28px;display:block;letter-spacing:-.03em}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:12px 0 16px}td,th{border-bottom:1px solid #d5e0e0;padding:9px 7px;text-align:left;vertical-align:top}th{color:#13685f;background:#eef5f5}td:first-child{font-weight:bold}code{font: .92em monospace;overflow-wrap:anywhere}
+small,.small,.refs{font-size:14px;color:#485e6b}strong{color:#07675f}.node{background:#f0f5f6;border:1px solid #d2e0e1;padding:13px 15px}.node b{display:block;color:#07675f;margin-bottom:4px}.arrow{font-weight:bold;color:#0c7366;text-align:center;padding:5px 0;font-size:14px}.dark .node{color:#142d40}.dark .grid{margin-top:11px}
+label{display:block;font-weight:bold;font-size:14px}input,select,button{color:#163243;background:white;border:1px solid #99b3b8;border-radius:5px;padding:8px;font:inherit;width:100%;margin-top:3px;min-width:0}button{width:auto;cursor:pointer;background:#e6f4f0;font-weight:bold}button:hover{background:#b3e8d8}
+#bar{display:flex;height:18px;border-radius:3px;overflow:hidden;background:#4b6170;margin:12px 0}#bar i{display:block}#legend{display:flex;gap:9px 18px;flex-wrap:wrap;font-size:14px}#legend span:before{content:'';display:inline-block;width:10px;height:10px;background:var(--c);margin-right:5px;border-radius:2px}
+#verdict{font-size:23px;margin:0}#explain{margin-top:10px;font-size:15px}.refs{gap:7px 18px}.refs a{display:block}ol{padding-left:22px}li{margin:7px 0}li::marker{font-weight:bold;color:#08756e}
+@media screen and (max-width:620px){section{margin:9px 0;padding:22px 16px}.grid,.refs{grid-template-columns:1fr}.stats b{font-size:20px}.stats{gap:7px}.stats div,table,header,footer{font-size:12px}td,th{padding:7px 4px;overflow-wrap:anywhere}body{font-size:15px}p.lead{font-size:17px}.dark{padding:14px}.row{flex-wrap:wrap}header{letter-spacing:.6px}}
+@page{size:A4;margin:0}
+@media print{body{background:white;font-size:10.9pt;line-height:1.39;print-color-adjust:exact;-webkit-print-color-adjust:exact}main{width:100%}section{width:210mm;height:296.8mm;margin:0;padding:13mm 15mm 16mm;break-after:page}section:last-child{break-after:auto}header{margin-bottom:22px}footer{position:absolute;bottom:10mm;left:15mm;right:15mm}.screen{display:none}h1{font-size:36pt}h2{font-size:26pt}h3{font-size:14pt;margin:17px 0 6px}p.lead{font-size:13pt}table{font-size:10.5pt}th,td{padding:8px 6px}input,select{appearance:none;padding:6px}small,.small,.refs{font-size:10pt}.node{padding:12px}.dark{margin:13px 0}.stats{margin:15px 0}}
+</style>
+<main>
+<section>
+<header><span>Kern8 &nbsp; / &nbsp; Architekturentwurf</span><span>01 &nbsp; Entscheidung</span></header>
+<h1>Lokale Sprachmodelle auf der RTX 2070</h1>
+<p class="lead">Eine schlanke C17-Schnittstelle für Windows und Linux, die vor jeder Anfrage prüft, ob der verfügbare Speicher für den gesamten Auftrag reicht.</p>
+<div class="stats"><div><b>8 GB</b>GDDR6 · Desktopkarte</div><div><b>448 GB/s</b>theoretische Bandbreite</div><div><b>SM 7.5</b>CUDA-Ziel für Turing</div></div>
+<div class="dark"><div class="eyebrow">Empfehlung · Prototyp bauen</div><p style="font-size:18px;margin-top:8px">Zuerst messen, wie viele Aufgaben der Rechner vollständig und rechtzeitig erledigt. Eine neue Inferenz-Engine lohnt sich erst, wenn ein konkreter Engpass belegt ist.</p></div>
+<h3>Was schon existiert</h3>
+<p>llama.cpp stellt eine C-API bereit und kann die Konfiguration an freien Speicher anpassen. llmfit empfiehlt Modelle und verarbeitet lokale Benchmarks. Ein weiterer Wrapper oder eine Modellliste allein bietet wenig Mehrwert. [2–4]</p>
+<h3>Was Kern8 zusätzlich leisten soll</h3>
+<p>Eine Desktop-App übergibt den Prompt und ein festes Antwortbudget. Kern8 berücksichtigt den gerade verfügbaren Grafikspeicher und lokal gemessene Laufzeiten. Es erklärt eine Ablehnung und meldet jede Abweichung vom gewünschten Profil. Ein Agent kann dadurch vorab entscheiden, ob er warten oder einen anderen Plan freigeben soll.</p>
+<table><tr><th>Referenzmodell [5–7]</th><th>GGUF · Q4_K_M</th><th>Rolle im ersten Test</th></tr>
+<tr><td>Qwen3-4B</td><td>2,50 GB</td><td>Standard für kurze, interaktive Anfragen.</td></tr>
+<tr><td>Qwen3-8B</td><td>5,03 GB</td><td>Qualität vergleichen, mit 4.096 Tokens starten.</td></tr>
+<tr><td>Qwen3-14B</td><td>9,00 GB</td><td>Nur als späterer Hybridversuch mit CPU-Anteil.</td></tr></table>
+<p class="small">Die Größen bezeichnen die Dateien. Die tatsächliche GPU-Belegung hängt vom Backend ab. Die Auswahl ist ein reproduzierbarer Testaufbau. Es liegen keine Leistungsmessungen auf einer RTX 2070 vor.</p>
+<footer><span>Kern8 · Arbeitsname · v0.1</span><span>13.12.2026 &nbsp; / &nbsp; 1 von 5</span></footer>
+</section>
+<section>
+<header><span>Kern8 &nbsp; / &nbsp; Systemgrenzen</span><span>02 &nbsp; Aufbau</span></header>
+<h2>Die Anwendung bleibt in C17</h2>
+<p class="lead">Eine öffentliche Bibliothek, ein lokaler Arbeitsprozess und ein austauschbares Rechenmodul. Pro GPU läuft im ersten Ausbau genau eine aktive Generierung.</p>
+<div class="node"><b>01 &nbsp; Anwendung → kern8.dll / libkern8.so</b>CLI, C-Programm oder PowerShell über P/Invoke. Die API erhält UTF-8-Text, die maximale Zahl neuer Tokens und eine eindeutige Anfrage-ID. Sie liefert Textstücke, Status und Messwerte.</div>
+<div class="arrow">↓ &nbsp; Private Pipes für Befehle und Ereignisse &nbsp; ↑</div>
+<div class="dark">
+<div class="eyebrow">02 &nbsp; Lokaler Arbeitsprozess · C17</div>
+<div class="grid"><div class="node"><b>Gerät und Modell prüfen</b>GPU zuordnen, freien Speicher abfragen, GGUF-Metadaten lesen, Prompt mit dem Modell-Tokenizer zählen.</div><div class="node"><b>Ausführung planen</b>Platz für die Antwort einrechnen, zulässige Profile prüfen, tatsächliche Belegung nach dem Laden kontrollieren.</div>
+<div class="node"><b>Generierung steuern</b>Prompt in Blöcken verarbeiten, Tokens einzeln erzeugen, bei Ende, Abbruch oder Ausgabelimit stoppen.</div><div class="node"><b>Messwerte speichern</b>Ladezeit, erstes Token, Durchsatz, Speichermaximum und Fehler lokal erfassen. Texte bleiben außerhalb des Protokolls.</div></div></div>
+<div class="arrow">↓ &nbsp; Interne Funktionszeiger in C &nbsp; ↑</div>
+<div class="grid"><div class="node"><b>03 A &nbsp; Referenz für den Start</b>C-Adapter für die externe libllama mit CUDA. Sie übernimmt GGUF, Tokenizer, KV-Cache, Sampling und GPU-Operationen. [2]</div><div class="node"><b>03 B &nbsp; Eigene Engine als Option</b>C17-Referenz auf der CPU, später OpenCL-C-Kernel auf der GPU. Die öffentliche Schnittstelle bleibt gleich. [10]</div></div>
+<h3>Was „reines C“ hier bedeutet</h3>
+<p>Der eigene Anwendungscode einschließlich des Adapters ist C17. Variante A verwendet intern C++ und CUDA. Wer auch die Inferenz selbst ohne C++ schreiben will, wählt B. OpenCL C ist ein eigener C-Dialekt für die GPU. Streng portables ISO C17 allein bietet keine GPU-Schnittstelle.</p>
+<p class="small">Der separate Prozess ermöglicht einen Neustart nach einem Backendfehler. Er ist keine Sicherheits-Sandbox. Die erste Version öffnet keinen Netzwerkport.</p>
+<footer><span>Kern8 · Zielarchitektur</span><span>Windows / Linux &nbsp; / &nbsp; 2 von 5</span></footer>
+</section>
+<section>
+<header><span>Kern8 &nbsp; / &nbsp; Speicherplanung</span><span>03 &nbsp; Rechenmodell</span></header>
+<h2>Passt die gesamte Anfrage?</h2>
+<p class="lead">Kaltstart mit einer Sequenz und FP16-Cache. Die Beispielwerte für freien Speicher, Arbeitspuffer und Reserve sind Annahmen. Alle Speicherangaben im Rechner stehen in MiB.</p>
+<form id="sim">
+<div class="grid">
+<label>Modell · Q4_K_M<select id="weights"><option value="4797">Qwen3-8B · ca. 4.797 MiB</option><option value="2385">Qwen3-4B · ca. 2.385 MiB</option></select></label>
+<label>Verfügbar vor dem Laden<input id="avail" type="number" min="0" max="8192" required value="7168"></label>
+<label>Prompt inklusive Vorlage · Tokens<input id="prompt" type="number" min="0" max="32768" required value="3584"></label>
+<label>Maximale Antwort · Tokens<input id="reply" type="number" min="1" max="32768" required value="512"></label>
+<label>Geschätzte Arbeitspuffer<input id="scratch" type="number" min="0" max="8192" required value="640"></label>
+<label>Zusätzliche Reserve<input id="reserve" type="number" min="0" max="8192" required value="768"></label>
+</div>
+<div class="row screen"><button type="reset">Startwerte</button><button type="button" id="long">8.192 Tokens testen</button><button type="button" id="load">Hohe Desktoplast testen</button></div>
+</form>
+<div class="dark" aria-live="polite"><h3 id="verdict"></h3><div id="bar" aria-hidden="true"></div><div id="legend"></div><div id="explain"></div></div>
+<noscript>Für die interaktive Rechnung bitte JavaScript im Browser aktivieren. Das Beispiel steht in der Tabelle.</noscript>
+<h3>Warum der Kontext so viel ausmacht</h3>
+<p>Beide Modelle haben 36 Schichten, acht KV-Köpfe und 128 Werte pro Kopf. Für Schlüssel und Werte in FP16 ergibt das je Token <b>2 × 36 × 8 × 128 × 2 Byte = 144 KiB</b>. Der Cache wächst mit der reservierten Kontextlänge. [5, 6]</p>
+<table><tr><th>Kontext</th><th>FP16-KV</th><th>8B inkl. Puffer und Reserve¹</th><th>Rest¹</th></tr>
+<tr><td>2.048</td><td>288 MiB</td><td>6.493 MiB</td><td>+675 MiB</td></tr>
+<tr><td>4.096</td><td>576 MiB</td><td>6.781 MiB</td><td>+387 MiB</td></tr>
+<tr><td>8.192</td><td>1.152 MiB</td><td>7.357 MiB</td><td>−189 MiB</td></tr>
+<tr><td>16.384</td><td>2.304 MiB</td><td>8.509 MiB</td><td>−1.341 MiB</td></tr></table>
+<p class="small">¹ Feste Startwerte mit 7.168 MiB frei, 4.797 MiB für Gewichte, 640 MiB für Puffer und 768 MiB Reserve. Der Rechner rundet auf die nächste Stufe von 2.048 bis 32.768 auf. Ein Defizit gilt für diese Stufe. Kleinere Zwischenschritte können in der späteren Engine sinnvoll sein. Speicher für Ausrichtung und Verwaltungsdaten ist zu messen.</p>
+<footer><span>Kern8 · Schätzung vor dem Laden</span><span>Eine Sequenz &nbsp; / &nbsp; 3 von 5</span></footer>
+</section>
+<section>
+<header><span>Kern8 &nbsp; / &nbsp; Laufzeit</span><span>04 &nbsp; Implementierung</span></header>
+<h2>Vom Prompt bis zum letzten Token</h2>
+<p class="lead">Die Anwendung entscheidet, welche Änderungen erlaubt sind. Standardmäßig bleiben Modell, vollständiger Prompt und Antwortbudget erhalten.</p>
+<h3>1 &nbsp; Modell öffnen und Gerät prüfen</h3>
+<p><code>k8_open</code> startet den Worker für ein lokales, bekanntes Modell. Der Worker prüft Format, Architektur und Modell-Hash. Er lädt zunächst nur die Informationen für Tokenisierung und Planung. Die erste API erwartet bereits formatierten Text. Der Aufrufer und der Adapter legen genau einmal fest, welche Spezialtokens ergänzt werden.</p>
+<div class="grid"><div class="node"><b>Windows x64 · MSVC</b>CUDA-Gerät und DXGI-Adapter über die Gerätekennung LUID abgleichen. Im Worker das Minimum aus freiem CUDA-Speicher und positivem Rest des lokalen DXGI-Budgets verwenden. [8, 9]</div>
+<div class="node"><b>Linux x86-64 · GCC / Clang</b>CUDA-Kontext des gewählten Geräts aktivieren und <code>cuMemGetInfo</code> aufrufen. Nach dem Aufwärmen erneut messen. Ein Snapshot garantiert keine spätere Zuteilung. [9]</div></div>
+<h3>2 &nbsp; Anfrage zulassen oder begründet ablehnen</h3>
+<p><code>k8_run</code> zählt die Tokens. Bei kaltem Modell werden Gewichte, Cache, zusätzliche Puffer und Reserve summiert. Bei warmem Modell zählt nur der zusätzliche Spitzenbedarf samt Reserve. Für einen notwendigen Profilwechsel zuerst den alten Kontext freigeben, danach neu messen.</p>
+<div class="box"><p><b>Beispiel mit 4.097 Tokens.</b> Der Prototyp springt auf 8.192. Der Planer schlägt dann 4.352 Plätze bei angenommener 256er-Ausrichtung vor. Dafür braucht der FP16-Cache 612 MiB. Mit den Startwerten bleiben 351 MiB. Das eingesetzte Backend muss die tatsächliche Zuteilung bestätigen.</p></div>
+<p>Passt auch die engere Stufe nicht, kleinere Prompt-Blöcke mit gemessenem Pufferbedarf prüfen. Anschließend Fehler mit Bedarf und verfügbarem Budget melden. Ein kleineres Modell, CPU-Anteil oder quantisierter KV-Cache erfordern eine explizite Freigabe und neue Qualitätsmessungen.</p>
+<h3>3 &nbsp; Ausgeben und auf Fehler reagieren</h3>
+<p>Private Pipes übertragen Frames mit Länge, Version, Typ und Anfrage-ID. Längen vor Allokation begrenzen. Ein Kontrollthread nimmt Abbrüche an. <code>k8_cancel</code> setzt ein Flag, das der Worker zwischen Prompt-Blöcken und Tokens prüft. Bei Backpressure blockiert die Ausgabe nur bis zum Zeitlimit.</p>
+<p>Bei Speicherfehler vor der Ausgabe höchstens einen kleineren zulässigen Plan probieren. Nach dem ersten Textstück bei Fehler mit Teilstatus enden. Nie automatisch erneut senden. Zwischen unabhängigen Anfragen den KV-Zustand leeren. <code>k8_close</code> beendet den Worker.</p>
+<footer><span>Kern8 · Entwurf der Laufzeit-API</span><span>Fehlerpfade &nbsp; / &nbsp; 4 von 5</span></footer>
+</section>
+<section>
+<header><span>Kern8 &nbsp; / &nbsp; Validierung</span><span>05 &nbsp; Entscheidungskriterien</span></header>
+<h2>Wann lohnt sich die Entwicklung?</h2>
+<p class="lead">Die entscheidende Kennzahl ist der Anteil vollständiger, fachlich korrekter Antworten innerhalb einer vorab gesetzten Zeitgrenze.</p>
+<h3>Versuchsaufbau auf derselben RTX 2070</h3>
+<table><tr><th>Schritt</th><th>Vorgehen und Nachweis</th></tr>
+<tr><td>A · Referenz</td><td>llama.cpp auf einen Commit festlegen. CUDA mit <code>GGML_CUDA=ON</code> und <code>CMAKE_CUDA_ARCHITECTURES=75</code> bauen. Mit <code>llama-bench</code> zuerst Promptverarbeitung und Generierung getrennt messen. Zusätzlich eine Referenz mit aktivem Auto-Fit für den End-to-End-Test nutzen. [2, 3]</td></tr>
+<tr><td>B · Vergleich</td><td>Dasselbe Modell, dieselben Token-IDs, derselbe Sampler, identische Ausgabegrenze und gleiche Cache-Politik. Unter Windows und Linux je 512 und 3.584 Eingabetokens mit bis zu 512 Ausgabetokens testen. Einmal mit freiem Desktop und einmal mit kontrollierter GPU-Hintergrundlast.</td></tr>
+<tr><td>C · Statistik</td><td>Pro Konfiguration 5 Aufwärmläufe und mindestens 50 wechselweise ausgeführte Messläufe. Kaltstarts getrennt ausweisen. Zeit bis zum ersten Token, Tokens/s, Spitzenbelegung, Abbrüche, Ablehnungen und Speicherfehler erfassen. Median und 95. Perzentil je Betriebssystem ausweisen.</td></tr>
+<tr><td>D · Praxis</td><td>30 feste Aufgaben mit erwarteten Ergebnissen, etwa Fehlercodes aus synthetischen MECM-Logs extrahieren, JSON erzeugen und PowerShell-Funktionen erklären. Ausgabe gegen Sollwerte prüfen. Ablehnungen zählen als unerledigt. Zusätzlich 100 Anfragen unter wechselnder Last testen.</td></tr></table>
+<div class="box"><p><b>Vorgeschlagene Freigabeschwelle.</b> Bei 512 Eingabetokens im warmen Zustand p95 bis zum ersten Token ≤ 2 s und Median ≥ 20 generierte Tokens/s für 4B. Bei identischem Profil höchstens 5 % Durchsatzverlust. Unter Last mindestens 10 Prozentpunkte mehr korrekte Antworten innerhalb von 30 s als die Referenz. Das sind Testziele.</p></div>
+<p><b>Abbruchkriterium.</b> Erreicht Auto-Fit bereits vergleichbare Ergebnisse, bleibt Kern8 ein kleines Integrationsmodul. Eigene GPU-Kernel erst nach Profiling entwickeln. Zuerst eine quantisierte Matrix-Vektor-Operation gegen die CPU-Referenz und gegen den CUDA-Pfad messen.</p>
+<h3>Technische Quellen</h3>
+<div class="refs">
+<div>[1] NVIDIA · <a style="display:inline" href="https://www.nvidia.com/content/nvidiaGDC/gb/en_GB/geforce/graphics-cards/rtx-2070.html">RTX 2070</a> / <a style="display:inline" href="https://developer.nvidia.com/cuda/gpus">Compute Capability</a></div>
+<div>[2] llama.cpp · <a style="display:inline" href="https://github.com/ggml-org/llama.cpp/blob/master/include/llama.h">API</a> / <a style="display:inline" href="https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md">Build</a></div>
+<div>[3] llama.cpp · <a style="display:inline" href="https://github.com/ggml-org/llama.cpp/tree/master/tools/fit-params">Auto-Fit</a> / <a style="display:inline" href="https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench">Benchmark</a></div>
+<a href="https://github.com/AlexsJones/llmfit">[4] llmfit · Modellauswahl und Messungen</a>
+<div>[5] Qwen3-4B · <a style="display:inline" href="https://huggingface.co/Qwen/Qwen3-4B/raw/main/config.json">Config</a> / <a style="display:inline" href="https://huggingface.co/Qwen/Qwen3-4B-GGUF/blob/main/Qwen3-4B-Q4_K_M.gguf">GGUF</a></div>
+<div>[6] Qwen3-8B · <a style="display:inline" href="https://huggingface.co/Qwen/Qwen3-8B/blob/main/config.json">Config</a> / <a style="display:inline" href="https://huggingface.co/Qwen/Qwen3-8B-GGUF/blob/main/Qwen3-8B-Q4_K_M.gguf">GGUF</a></div>
+<a href="https://huggingface.co/Qwen/Qwen3-14B-GGUF/blob/main/Qwen3-14B-Q4_K_M.gguf">[7] Qwen3-14B · GGUF</a>
+<a href="https://learn.microsoft.com/de-de/windows/win32/api/dxgi1_4/ns-dxgi1_4-dxgi_query_video_memory_info">[8] Microsoft · DXGI-Speicherbudget</a>
+<a href="https://docs.nvidia.com/cuda/cuda-driver-api/cuda-driver-api/group__CUDA__MEM.html">[9] NVIDIA · CUDA-Speicherverwaltung</a>
+<a href="https://developer.nvidia.com/opencl">[10] NVIDIA · OpenCL</a>
+</div>
+<footer><span>Kern8 · Messplan</span><span>Quellen anklickbar &nbsp; / &nbsp; 5 von 5</span></footer>
+</section></main>
+<script>
+const el=id=>document.getElementById(id), num=id=>Number(el(id).value), fmt=n=>n.toLocaleString('de-DE');
+function update(){
+ const v=el('verdict'),x=el('explain'),l=el('legend'),b=el('bar');
+ l.replaceChildren();b.replaceChildren();x.textContent='';v.style.color='white';
+ if(!el('sim').checkValidity()){v.textContent='Eingaben und Grenzen prüfen';return}
+ const a=num('avail'),w=num('weights'),s=num('scratch'),m=num('reserve'),t=num('prompt')+num('reply');
+ const slots=[2048,4096,8192,16384,32768],c=slots.find(n=>n>=t),max=slots.filter(n=>w+s+m+n*144/1024<=a).pop()||0;
+ if(!c){v.textContent='Kontext über 32.768 Tokens';x.textContent='Die Anfrage überschreitet das Limit des Prototyps.';return}
+ const k=c*144/1024,total=w+k+s+m,d=a-total;
+ v.textContent=d>=0?'Rechnerisch möglich · '+fmt(d)+' MiB übrig':'Standardstufe · '+fmt(-d)+' MiB fehlen';
+ v.style.color=d>=0?'#84e6ce':'#ffb793';
+ const parts=[['Gewichte',w,'#79b9ff'],['KV-Cache',k,'#57d6b7'],['Puffer',s,'#f5cb70'],['Reserve',m,'#c7a6fa']];
+ if(d>0)parts.push(['Rest',d,'#768c9a']);
+ for(const [name,n,col] of parts){
+  const i=document.createElement('i');i.style.width=(100*n/Math.max(a,total))+'%';i.style.background=col;b.append(i);
+  const h=document.createElement('span');h.style.setProperty('--c',col);h.textContent=name+' '+fmt(n);l.append(h);
+ }
+ x.textContent=fmt(t)+' Tokens → Stufe '+fmt(c)+' · Bedarf '+fmt(total)+' MiB bei '+fmt(a)+' MiB frei. '+(max?'Die größte passende Standardstufe hat '+fmt(max)+' Tokens.':'Keine Standardstufe passt mit Reserve.')+(d<0?' Der Balken zeigt den Gesamtbedarf.':'');
+ const alt=Math.ceil(t/256)*256,delta=a-w-s-m-alt*144/1024;
+ if(d<0 && delta>=0) x.textContent+=' Alternative bei 256er-Ausrichtung prüfen. Mit '+fmt(alt)+' Tokens bleiben '+fmt(delta)+' MiB.';
+}
+el('sim').oninput=update;el('sim').onsubmit=e=>e.preventDefault();el('sim').onreset=()=>setTimeout(update,0);
+el('long').onclick=()=>{el('prompt').value=7680;el('reply').value=512;update()};
+el('load').onclick=()=>{el('avail').value=5632;update()};update();
+</script></html>
