@@ -49,15 +49,18 @@ for _ in range(180):
 print("360 independent exhaustive oracle checks OK")
 mode='ok'
 calls=[]
+requests=[]
 class Test(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send(self,data,rc=200):
         self.send_response(rc);self.end_headers()
         self.wfile.write(json.dumps(data).encode())
     def do_GET(self):
+        requests.append(self.path)
         assert self.path=='/props'
         self.send({'total_slots':2 if mode=='multislot' else 1,'default_generation_settings':{'n_ctx':256}})
     def do_POST(self):
+        requests.append(self.path)
         d=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         if self.path=='/apply-template':
             self.send({'prompt':'*'+d['messages'][0]['content']+'$'})
@@ -75,15 +78,19 @@ class Test(BaseHTTPRequestHandler):
 with HTTPServer(('127.0.0.1',0),Test) as server,tempfile.TemporaryDirectory() as td:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     cfg=Path(td)/'batch.json'
-    for mode in ['check','ok','overflow','multislot','error','cut','limit','invalid','fifo','prefix','robust']:
+    for mode in ['check','ok','overflow','multislot','error','cut','limit','invalid','lateinvalid','fifo','prefix','robust']:
         calls.clear()
+        requests.clear()
         texts=['A'*70+'ü','B'*50,'A'*70+'ß','x' if mode!='overflow' else 'X'*250]
         jobs=[dict(prompt=x,output=8,due_ms=600 if x=='x' else 0,weight=5) for x in texts]
+        if mode=='lateinvalid': jobs[-1]['weight']=0
         cfg.write_text(json.dumps(dict(jobs=jobs,prefill_tps=100,decode_tps=20,overhead_ms=10,reuse_pct=101 if mode=='invalid' else 100)),encoding='utf-8-sig')
         p=subprocess.run([str(Path('k8local.exe' if windows else 'k8local').resolve()),mode if mode in ('check','fifo','prefix','robust') else 'optimal',str(server.server_port),str(cfg)],capture_output=True,timeout=10)
         rows=[json.loads(line) for line in p.stdout.splitlines()]
         if mode in ('invalid','overflow','multislot'):
             assert p.returncode==2 and not calls
+        elif mode=='lateinvalid':
+            assert p.returncode==2 and not calls and not requests
         elif mode in ('error','cut'):
             assert p.returncode==2 and len(calls)==1
         elif mode=='check':
@@ -97,4 +104,4 @@ with HTTPServer(('127.0.0.1',0),Test) as server,tempfile.TemporaryDirectory() as
             assert rows[-1]['event']=='measured'
             if mode in ('ok','prefix'): assert rows[-2]['next_reuse_pct']==0
     server.shutdown()
-print("11 HTTP mock scenarios OK (no model)")
+print("12 batch and HTTP mock scenarios OK (no model)")
