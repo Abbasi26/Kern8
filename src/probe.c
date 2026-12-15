@@ -53,12 +53,17 @@ int main(int argc,char **argv) {
     TRY(device(&dev,(int)idx));
     TRY(getname(name,255,dev));
     TRY(retain(&ctx,dev));
-    int rc=set(ctx);
-    if (!rc) rc=info(&free_b,&total_b);
-    TRY(set(NULL));
-    TRY(release(dev));
-    if (rc || !total_b || free_b>total_b || total_b/1048576>UINT32_MAX) {
-        fprintf(stderr,"GPU measurement failed (%d)\n",rc);return 2;
+    const int set_rc=set(ctx);
+    const int info_rc=set_rc ? 0 : info(&free_b,&total_b);
+    const int clear_rc=set_rc ? 0 : set(NULL);
+    const int release_rc=release(dev);
+    if (set_rc) fprintf(stderr,"cuCtxSetCurrent: CUDA error %d\n",set_rc);
+    if (info_rc) fprintf(stderr,"cuMemGetInfo_v2: CUDA error %d\n",info_rc);
+    if (clear_rc) fprintf(stderr,"Cannot clear CUDA context: CUDA error %d\n",clear_rc);
+    if (release_rc) fprintf(stderr,"Cannot release CUDA context: CUDA error %d\n",release_rc);
+    if (set_rc || info_rc || clear_rc || release_rc) return 2;
+    if (!total_b || free_b>total_b || total_b/1048576>UINT32_MAX) {
+        fputs("GPU measurement returned invalid memory totals.\n",stderr);return 2;
     }
     printf("CUDA %ld: %s, free %zu / %zu MiB. Estimates, cold start only.\n",
            idx,name,free_b/1048576,total_b/1048576);
