@@ -28,7 +28,9 @@ int engine_start(k8n_engine *e,const char *file) {
     direct *d=calloc(1,sizeof *d);
     if (!d) return K8N_BACKEND;
     e->state=d;
-    ggml_backend_load_all();
+    const char *path=getenv("K8_BACKENDS");
+    if (path && *path) ggml_backend_load_all_from_path(path);
+    else ggml_backend_load_all();
     llama_backend_init();
     struct llama_model_params mp=llama_model_default_params();
     mp.n_gpu_layers=(int)e->cfg.gpu_layers;

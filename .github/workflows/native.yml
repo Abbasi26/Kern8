@@ -27,6 +27,7 @@ jobs:
       - name: Direct GGUF decoding without a server
         run: |
           export LD_LIBRARY_PATH="$PWD/engine"
+          export K8_BACKENDS="$PWD/engine"
           make k8native libk8native.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
           ./k8native tiny.gguf --tokens 20 --ids 'Once upon a time' 'Once upon a time' 'Once upon a train'
           ./k8native tiny.gguf --tokens 20 --ids --draft 4 'Once upon a time' 'Once upon a time' 'Once upon a train'
