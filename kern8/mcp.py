@@ -75,6 +75,8 @@ class Adapter:
             try:
                 output = self.call(params.get("name"),params.get("arguments", {}))
                 result = dict(content=[dict(type="text",text=json.dumps(output,ensure_ascii=False))])
+            except json.JSONDecodeError:
+                return failure(key,-32603,"Invalid JSON response from backend")
             except ValueError:
                 return failure(key,-32602,"Unknown tool or invalid arguments")
             except (RuntimeError, OSError, HTTPException) as exc:

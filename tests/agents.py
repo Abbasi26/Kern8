@@ -98,3 +98,25 @@ finally:
     late.release.set()
 assert late.cleaned.wait(2)
 print("deadline and cleanup after blocked transport OK")
+
+
+class MalformedBackend:
+    def request(self, method, path):
+        return json.loads("not JSON")
+
+
+adapter = Adapter(MalformedBackend())
+adapter.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+adapter.handle({"jsonrpc": "2.0", "method": "notifications/initialized"})
+bad_backend = adapter.handle({
+    "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+    "params": {"name": "kern8_status", "arguments": {}},
+})
+assert bad_backend["id"] == 7 and bad_backend["error"]["code"] == -32603
+assert "not JSON" not in bad_backend["error"]["message"]
+bad_arguments = adapter.handle({
+    "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+    "params": {"name": "not_a_tool", "arguments": {}},
+})
+assert bad_arguments["error"]["code"] == -32602
+print("MCP distinguishes malformed backend JSON from invalid tool arguments")
