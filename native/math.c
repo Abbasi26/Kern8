@@ -78,9 +78,81 @@ void lite_pack(unsigned char *p,const float *src,unsigned n,unsigned fmt) {
         }
     }
 }
+
+static void expand_k(const unsigned char *p,unsigned type,float *out) {
+    if (type==K8_Q4_K) {
+        float d=half(p),m=half(p+2);
+        for (unsigned g=0;g<8;++g) {
+            float scale=d*k4_param(p,g,0),offset=m*k4_param(p,g,1);
+            for (unsigned j=32*g;j<32*g+32;++j)
+                out[j]=scale*k4_code(p,j)-offset;
+        }
+    } else {
+        float d=half(p+208);
+        for (unsigned j=0;j<256;++j)
+            out[j]=d*(int8_t)p[192+j/16]*k6_code(p,j);
+    }
+}
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
+#define K8_AVX2 __attribute__((target("avx2")))
+/* Fuse unpacking, scaling and reduction. No expanded weight matrix. */
+K8_AVX2 static inline __m256i bytes8(const unsigned char *p) {
+    return _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i *)p));
+}
+K8_AVX2 static float dot_k(const unsigned char *p,unsigned type,const float *x,unsigned n) {
+    __m256 acc=_mm256_setzero_ps();
+    __m256i mask=_mm256_set1_epi32(15);
+    if (type==K8_Q4_K) {
+        for (unsigned i=0;i<n;i+=256,p+=K8_K4_BYTES) {
+            float d=half(p),m=half(p+2);
+            for (unsigned g=0;g<8;g+=2) {
+                __m256 d0=_mm256_set1_ps(d*k4_param(p,g,0));
+                __m256 d1=_mm256_set1_ps(d*k4_param(p,g+1,0));
+                __m256 m0=_mm256_set1_ps(m*k4_param(p,g,1));
+                __m256 m1=_mm256_set1_ps(m*k4_param(p,g+1,1));
+                for (unsigned j=0;j<32;j+=8) {
+                    __m256i v=bytes8(p+16+16*g+j);
+                    __m256 a=_mm256_cvtepi32_ps(_mm256_and_si256(v,mask));
+                    __m256 b=_mm256_cvtepi32_ps(_mm256_srli_epi32(v,4));
+                    a=_mm256_sub_ps(_mm256_mul_ps(a,d0),m0);
+                    b=_mm256_sub_ps(_mm256_mul_ps(b,d1),m1);
+                    const float *z=x+i+32*g+j;
+                    acc=_mm256_add_ps(acc,_mm256_mul_ps(a,_mm256_loadu_ps(z)));
+                    acc=_mm256_add_ps(acc,_mm256_mul_ps(b,_mm256_loadu_ps(z+32)));
+                }
+            }
+        }
+    } else {
+        for (unsigned i=0;i<n;i+=256,p+=K8_K6_BYTES) {
+            float d=half(p+208);
+            for (unsigned g=0;g<16;++g) {
+                __m256 scale=_mm256_set1_ps(d*(int8_t)p[192+g]);
+                for (unsigned j=16*g;j<16*g+16;j+=8) {
+                    __m256i a=bytes8(p+64*(j/128)+j%64);
+                    __m256i b=bytes8(p+128+32*(j/128)+j%32);
+                    a=(j&64)?_mm256_srli_epi32(a,4):_mm256_and_si256(a,mask);
+                    b=_mm256_srlv_epi32(b,_mm256_set1_epi32(2*((j/32)%4)));
+                    b=_mm256_slli_epi32(_mm256_and_si256(b,_mm256_set1_epi32(3)),4);
+                    __m256i q=_mm256_sub_epi32(_mm256_or_si256(a,b),_mm256_set1_epi32(32));
+                    __m256 w=_mm256_mul_ps(_mm256_cvtepi32_ps(q),scale);
+                    acc=_mm256_add_ps(acc,_mm256_mul_ps(w,_mm256_loadu_ps(x+i+j)));
+                }
+            }
+        }
+    }
+    float lanes[8],result=0;
+    _mm256_storeu_ps(lanes,acc);
+    for (unsigned i=0;i<8;++i) result+=lanes[i];
+    return result;
+}
+#endif
+
 void lite_expand(const matrix *w,unsigned row,float *out) {
     const unsigned char *p=w->p+w->stride*row;
-    if (w->type==1) {
+    if (w->type==K8_Q4_K || w->type==K8_Q6_K) {
+        unsigned bytes=w->type==K8_Q4_K ? K8_K4_BYTES : K8_K6_BYTES;
+        for (unsigned j=0;j<w->cols;j+=256,p+=bytes) expand_k(p,w->type,out+j);
+    } else if (w->type==1) {
         for (unsigned i=0;i<w->cols;++i) out[i]=half(p+i*2);
     } else lite_unpack(out,p,w->cols,w->type==0?K8N_FULL:w->type==8?K8N_Q8:K8N_Q4);
 }
@@ -96,6 +168,16 @@ void lite_matvec(const matrix *w,const float *x,float *y) {
             for (unsigned j=0;j<w->cols;++j) sum+=a[j]*x[j];
         } else if (w->type==1) {
             for (unsigned j=0;j<w->cols;++j) sum+=half(p+j*2)*x[j];
+        } else if (w->type==K8_Q4_K || w->type==K8_Q6_K) {
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
+            if (__builtin_cpu_supports("avx2")) {y[i]=dot_k(p,w->type,x,w->cols);continue;}
+#endif
+            unsigned bytes=w->type==K8_Q4_K ? K8_K4_BYTES : K8_K6_BYTES;
+            for (unsigned j=0;j<w->cols;j+=256,p+=bytes) {
+                float a[256];
+                expand_k(p,w->type,a);
+                for (unsigned k=0;k<256;++k) sum+=a[k]*x[j+k];
+            }
         } else {
             int q8=w->type==8;
             for (unsigned j=0;j<w->cols;j+=32,p+=q8?34:18) {

@@ -1,6 +1,7 @@
 #ifndef K8_LITE_H
 #define K8_LITE_H
 #include "internal.h"
+#include "kblocks.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

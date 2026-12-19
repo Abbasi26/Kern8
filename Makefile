@@ -50,15 +50,15 @@ libk8native.so: native/core.c native/llama.c $(NATIVE_HDR)
 	$(CC) $(NATIVE_FLAGS) $(CFLAGS) -fPIC -shared $(filter %.c,$^) $(NATIVE_LIBS) -o $@
 
 LITE_SRC = native/core.c native/lite.c native/gguf.c native/spm.c native/math.c
-k8lite: native/cli.c $(LITE_SRC) $(NATIVE_HDR) native/lite.h
+k8lite: native/cli.c $(LITE_SRC) $(NATIVE_HDR) native/lite.h native/kblocks.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -lm -o $@
-libk8lite.so: $(LITE_SRC) $(NATIVE_HDR) native/lite.h
+libk8lite.so: $(LITE_SRC) $(NATIVE_HDR) native/lite.h native/kblocks.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $(filter %.c,$^) -lm -o $@
 
 NVCC ?= nvcc
 CUDA_ARCH ?= sm_75
 CUDA_OBJ = $(LITE_SRC:.c=.cuda.o) native/cli.cuda.o
-native/%.cuda.o: native/%.c $(NATIVE_HDR) native/lite.h
+native/%.cuda.o: native/%.c $(NATIVE_HDR) native/lite.h native/kblocks.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DK8_CUDA -c $< -o $@
-k8lite-cuda: native/kernels.cu $(CUDA_OBJ) native/lite.h
+k8lite-cuda: native/kernels.cu $(CUDA_OBJ) native/lite.h native/kblocks.h
 	$(NVCC) -std=c++17 -arch=$(CUDA_ARCH) -O3 -DK8_CUDA -Iinclude $< $(CUDA_OBJ) -o $@

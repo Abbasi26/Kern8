@@ -32,3 +32,6 @@ jobs:
           make k8native
           ./k8native billion.gguf --threads 4 --tokens 16 --ids "Once upon a time" "The capital of France is"
           ./k8native billion.gguf --threads 4 --tokens 16 "Once upon a time" "The capital of France is"
+          make k8lite CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
+          ./k8lite billion.gguf --tokens 16 --ids "Once upon a time" "The capital of France is"
+          ./k8lite billion.gguf --tokens 16 "Once upon a time" "The capital of France is"
