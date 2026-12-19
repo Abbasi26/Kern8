@@ -109,7 +109,7 @@ static int portrait(lite *m,reader *r,unsigned n,unsigned *alignment) {
                 if (!m->words) return 0;
                 for (unsigned j=0;j<m->vocab;++j) {
                     uint64_t bytes=u64(r);
-                    if (!bytes || bytes>65535) return 0;
+                    if (bytes>65535) return 0;
                     m->words[j].s=(const char *)take(r,bytes);
                     m->words[j].len=(unsigned)bytes;
                     if (r->bad) return 0;

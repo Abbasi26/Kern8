@@ -37,9 +37,6 @@ jobs:
           ./k8native tiny.gguf --tokens 16 --chatml 'Hello'
           make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
           size k8lite
-          sed 's/return 0;/do { fprintf(stderr,"reject %d\\n",__LINE__);return 0; } while (0);/g' native/gguf.c > debug.c
-          cc -Iinclude -Inative -std=c17 native/{cli,core,lite,spm,math}.c debug.c -lm -o debug
-          ./debug scale.gguf --tokens 1 'Once upon a time'
           ./k8lite scale.gguf --tokens 20 'Once upon a time'
           ./k8native scale.gguf --tokens 20 "Once upon a time"
           for bin in k8lite k8native; do
