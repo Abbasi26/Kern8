@@ -18,6 +18,13 @@ static void check_rows(void) {
         lite_matvec(&w,x,&sum);
         assert(fabsf(sum-ref)<0.01f);
     }
+    for (unsigned i=0;i<16;++i) {
+        x[i]=-2.5f;
+        x[i+16]=200.0f+i;
+    }
+    lite_archive(raw,x,32);
+    lite_restore(y,raw,32);
+    for (unsigned i=0;i<32;++i) assert(x[i]==y[i]);
     matrix w={raw,32,1,1,64,NULL};
     for (unsigned i=0;i<32;++i) {raw[i*2]=0;raw[i*2+1]=60;}
     lite_matvec(&w,x,&sum);

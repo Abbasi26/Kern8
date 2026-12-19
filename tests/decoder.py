@@ -77,7 +77,13 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_bytes(raw[:start]+(4096).to_bytes(4, 'little')+raw[start+4:])
     assert run(lite, ['--kv-mib', '1'], [prompt], path)[1]['kv'] == 3
     run(lite, ['--kv-mib', '1', '--kv', 'q8'], file=path, code=6)
+    # Extend metadata only to stress the cache. No model quality inference here.
+    if len(sys.argv)>2:
+        stress = " ".join([prompt]*1010)
+        _, memory, counts = run(lite, ["--kv-mib", "1"], [stress], path)
+        assert counts[0]["prompt"]>4000 and memory["kv_bytes"]==1034880
+        print("synthetic 4096-position cache", memory, counts[0])
     path.write_bytes(raw[:start]+(4608).to_bytes(4, 'little')+raw[start+4:])
-    run(lite, ['--kv-mib', '1'], file=path, code=6)
-    assert run(lite, ['--kv-mib', '1', '--kv', 'q4-raw'], [prompt], path)[1]['kv']==4
+    run(lite, ['--ctx', '4608', '--kv-mib', '1'], file=path, code=6)
+    assert run(lite, ['--ctx', '4608', '--kv-mib', '1', '--kv', 'q4-raw'], [prompt], path)[1]['kv']==4
 print('decoder regression passed', lite.stat().st_size, 'bytes')

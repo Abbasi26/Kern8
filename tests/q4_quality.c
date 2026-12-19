@@ -36,6 +36,6 @@ int main(int argc,char **argv) {
     }
     printf("Q4 parity %s positions 41-120 raw=%u hybrid=%u total=%u\n",argv[1],old,current,total);
     fflush(stdout);
-    assert(current>old && current*100>=85*total);
+    assert(current>old && current*100>=95*total);
     k8n_close(window);k8n_close(raw);k8n_close(full);
 }
