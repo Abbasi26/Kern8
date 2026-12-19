@@ -26,3 +26,5 @@ dist/
 /k8lite
 /sdk/
 /engine/
+/k8lite-cuda
+*.cuda.o
