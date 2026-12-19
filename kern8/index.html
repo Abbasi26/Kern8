@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kern8 · Lokale Aufträge</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<div class="brand"><svg viewBox="0 0 34 34" width="32" height="32" aria-hidden="true"><rect width="34" height="34" rx="8" fill="#163a37"/><path d="M8 8v18m18-18L15 17l11 9M9 17h6" fill="none" stroke="#adf1c8" stroke-width="3.5"/></svg>Kern8</div>
+<span class="small mono">LOCAL / 0.4</span><button id="leave" class="quiet" hidden>Trennen</button>
+</div></header>
+<main class="wrap">
+<section id="login">
+<div class="eyebrow">Lokale Laufzeit</div>
+<h1>Verbindung herstellen</h1>
+<p>Gib das Zugriffstoken deines Kern8-Dienstes ein. Es bleibt im Speicher dieses Tabs.</p>
+<form id="auth"><label for="key">KERN8_TOKEN</label><input id="key" type="password" autocomplete="off" required maxlength="256" placeholder="Token einfügen"><button>Verbinden <span aria-hidden="true">→</span></button></form>
+</section>
+<p id="error" role="alert" hidden></p>
+<div id="workspace" hidden>
+<div class="top"><div><div class="eyebrow">Arbeitsbereich</div><h1>Aufträge</h1></div><span class="status" id="state">Verbunden</span></div>
+<div class="grid">
+<section>
+<form id="composer" class="panel">
+<label for="prompt">Neuer Auftrag</label>
+<textarea id="prompt" rows="5" required maxlength="262144" placeholder="Frage stellen oder Text zur Analyse einfügen …"></textarea>
+<div class="options">
+<label>Ausgabetokens<input id="tokens" type="number" min="1" max="32767" required value="256"></label>
+<label>Frist in Sekunden<input id="due" type="number" min="0" max="86400" step="0.1" required value="0"></label>
+<label>Gewicht<input id="weight" type="number" min="1" max="1000" required value="1"></label>
+<button id="send">Starten <span aria-hidden="true">↗</span></button>
+</div>
+<p class="hint">0 Sekunden bedeutet ohne Frist. Höhere Gewichte erhöhen den Wert eines Fristtreffers.</p>
+</form>
+<div class="listhead"><h2>In diesem Tab</h2><button class="quiet" id="clear">Erledigte ausblenden</button></div>
+<div id="list"></div>
+<p id="empty">Hier erscheinen deine Aufträge und Antworten.</p>
+</section>
+<aside>
+<section class="panel"><div class="eyebrow">Dienst gesamt</div>
+<div class="stats"><div><b id="active">–</b>Aktiv</div><div><b id="queued">–</b>Wartend</div><div><b id="done">–</b>Fertig</div></div>
+<dl><dt>Strategie</dt><dd id="policy"></dd><dt>Kontext je Slot</dt><dd id="context"></dd><dt>P95 Dauer</dt><dd id="p95"></dd><dt>Fristtreffer</dt><dd id="hits"></dd></dl>
+</section>
+<section class="panel"><div class="eyebrow">Modell-Slots</div><div id="slots"></div><p class="hint">Die Raten starten mit Vorgabewerten und passen sich an abgeschlossene Aufträge an.</p></section>
+<p class="hint">Modellantworten können Fehler enthalten. Kern8 führt generierten Text nicht als Befehl aus.</p>
+</aside>
+</div></div>
+</main></body></html>

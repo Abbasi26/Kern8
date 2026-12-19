@@ -8,9 +8,10 @@ foreach ($Item in @('k8.exe','k8demo.exe','k8probe.exe','k8local.exe','k8live.dl
                      'k8live.lib','kern8.lib','Start-Kern8.ps1','README.md','PLANER.md','include','examples','kern8','docs')) {
     Copy-Item -LiteralPath (Join-Path $Root $Item) -Destination $Dir -Recurse -Exclude '__pycache__','*.pyc'
 }
-foreach ($Name in @('libcurl','cjson','zlib1')) {
+foreach ($Name in @('libcurl','cjson')) {
     Copy-Item -LiteralPath "$Deps\bin\$Name.dll" -Destination $Dir
 }
+Get-ChildItem -Path "$Deps\bin\zlib*.dll" | Copy-Item -Destination $Dir
 foreach ($Name in @('curl','cjson','zlib')) {
     Copy-Item -LiteralPath "$Deps\share\$Name\copyright" -Destination "$Dir\$Name-license.txt"
 }

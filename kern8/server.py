@@ -2,7 +2,7 @@
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import socket
+from pathlib import Path
 import threading
 import time
 
@@ -20,6 +20,10 @@ def unique(items):
     return obj
 
 
+ASSETS = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+          "/app.js": ("app.js", "text/javascript")}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Kern8"
     sys_version = ""
@@ -31,6 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Connection", "close")
@@ -116,6 +121,9 @@ class Handler(BaseHTTPRequestHandler):
     def route(self):
         start = clock()
         method, path, rt = self.command, self.path, self.server.runtime
+        if method == "GET" and path in ASSETS:
+            filename, mime = ASSETS[path]
+            return self.send_data(200, Path(__file__).with_name(filename).read_bytes(), mime+"; charset=utf-8")
         keys = self.headers.get_all("Authorization", [])
         if len(keys) != 1 or not hmac.compare_digest(keys[0].encode("latin1"), self.server.auth):
             raise Invalid("unauthorized", 401)
