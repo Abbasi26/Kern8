@@ -114,8 +114,8 @@ static int run_cli(int argc,char **argv) {
     k8n_describe(e,&info);
     const char *policy=info.kv==K8N_Q4 && strcmp(info.backend,"libllama") ? "q4-window" :
         info.kv==K8N_Q4_RAW ? "q4-raw" : info.kv==K8N_Q4 ? "q4" : info.kv==K8N_Q8 ? "q8" : "full";
-    fprintf(stderr,"{\"kv_policy\":\"%s\",\"backend\":\"%s\",\"ctx\":%u,\"vocab\":%u,\"kv\":%u,\"kv_bytes\":%" PRIu64 "}\n",
-            policy,info.backend,info.context,info.vocab,info.kv,info.kv_bytes);
+    fprintf(stderr,"{\"kv_policy\":\"%s\",\"threads\":%u,\"backend\":\"%s\",\"ctx\":%u,\"vocab\":%u,\"kv\":%u,\"kv_bytes\":%" PRIu64 "}\n",
+            policy,e->cfg.threads,info.backend,info.context,info.vocab,info.kv,info.kv_bytes);
     int32_t *ids=malloc(info.context*sizeof *ids);
     char *line=malloc(1048578);
     int from_stdin=i==argc;

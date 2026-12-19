@@ -29,8 +29,13 @@ typedef struct {
     size_t row,layer_bytes,hot_bytes;
     unsigned high_water;
     float *work;
+    struct team *team;
     void *gpu;
 } lite;
+unsigned lite_auto_threads(unsigned dim);
+struct team *lite_team(unsigned count);
+void lite_join(struct team *t);
+void lite_project(struct team *t,const matrix *w,const float *x,float *out);
 int lite_read(lite *m,const char *path);
 void lite_release(lite *m);
 void lite_matvec(const matrix *w,const float *x,float *y);

@@ -5,7 +5,7 @@
 #define RING (RECENT+K8N_LOOKAHEAD)
 #define HOT (SINK+RING)
 int engine_start(k8n_engine *e,const char *file) {
-    if (e->cfg.threads>1 || sizeof(size_t)<8) return K8N_INVALID;
+    if (e->cfg.threads>64 || sizeof(size_t)<8) return K8N_INVALID;
     lite *m=calloc(1,sizeof *m);
     if (!m) return K8N_BACKEND;
     e->state=m;
@@ -35,6 +35,10 @@ int engine_start(k8n_engine *e,const char *file) {
     m->values=calloc(m->depth,m->layer_bytes);
     m->work=calloc(6*m->dim+2*m->ff+m->vocab,sizeof(float));
     if (!m->keys || !m->values || !m->work) return K8N_BACKEND;
+    unsigned n=e->cfg.threads ? e->cfg.threads : lite_auto_threads(m->dim);
+    if (n>1) m->team=lite_team(n);
+    if (!m->team && e->cfg.threads>1) return K8N_BACKEND;
+    e->cfg.threads=m->team ? n : 1;
     if (e->cfg.gpu_layers) {
 #ifdef K8_CUDA
         unsigned max=m->ff>m->dim?m->ff:m->dim;
@@ -59,6 +63,7 @@ void engine_stop(k8n_engine *e) {
 #ifdef K8_CUDA
     k8_gpu_free(m->gpu);
 #endif
+    lite_join(m->team);
     free(m->work);free(m->keys);free(m->values);
     lite_release(m);free(m);
 }
@@ -74,10 +79,8 @@ int engine_rewind(k8n_engine *e,unsigned pos) {
 static int mul(lite *m,const matrix *w,const float *x,float *out) {
 #ifdef K8_CUDA
     if (w->device) return k8_gpu_mul(m->gpu,w,x,out);
-#else
-    (void)m;
 #endif
-    lite_matvec(w,x,out);
+    lite_project(m->team,w,x,out);
     return 1;
 }
 static void rms(lite *m,const matrix *w,const float *in,float *out) {

@@ -25,13 +25,34 @@ jobs:
           for h in include/llama.h ggml/include/{ggml,ggml-alloc,ggml-backend,ggml-cpu,ggml-opt,gguf}.h; do
             curl -fsSL --retry 4 "https://raw.githubusercontent.com/ggml-org/llama.cpp/e06355a3670313e2aa44143c7d25911e32c04f90/$h" -o "sdk/${h##*/}"
           done
-      - name: Verify the reference decoder
+      - name: Compare raw IDs and time repeated requests
         run: |
-          export LD_LIBRARY_PATH="$PWD/engine"
+          export LD_LIBRARY_PATH="$PWD:$PWD/engine"
           export K8_BACKENDS="$PWD/engine"
-          make k8native
-          ./k8native billion.gguf --threads 4 --tokens 16 --ids "Once upon a time" "The capital of France is"
-          ./k8native billion.gguf --threads 4 --tokens 16 "Once upon a time" "The capital of France is"
-          make k8lite CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
-          ./k8lite billion.gguf --tokens 16 --ids "Once upon a time" "The capital of France is"
-          ./k8lite billion.gguf --tokens 16 "Once upon a time" "The capital of France is"
+          make k8native k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
+          python3 tests/scale.py billion.gguf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TinyLlama-timings
+          path: timings.json
+      - name: Q4 agreement on shared prefixes
+        run: |
+          cc -O3 -std=c17 -Wall -Wextra -Werror -Iinclude -Inative tests/scale.c -L. -lk8lite -o quality
+          LD_LIBRARY_PATH="$PWD" ./quality billion.gguf
+  windows-tinyllama:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%a in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%a"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          call build-lite.cmd || exit /b 1
+      - shell: powershell
+        run: |
+          curl.exe -fsSL --retry 4 --max-time 240 https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf -o billion.gguf
+          if ((Get-FileHash billion.gguf).Hash -ne '9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0') { throw 'model digest' }
+          python tests/scale.py billion.gguf
