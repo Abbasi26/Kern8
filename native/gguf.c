@@ -91,7 +91,7 @@ static int skip(reader *r,unsigned type,uint64_t count) {
 }
 static int portrait(lite *m,reader *r,unsigned n,unsigned *alignment) {
     unsigned arch=0,spm=0,train=0,rope=0,got_scores=0,got_words=0;
-    m->bos=1;m->eos=2;m->base=10000;m->eps=1e-5f;
+    m->kv=UINT32_MAX;m->bos=1;m->eos=2;m->base=10000;m->eps=1e-5f;
     const unsigned char *scores=NULL;
     for (unsigned i=0;i<n;++i) {
         char k[256],v[64];
@@ -134,7 +134,7 @@ static int portrait(lite *m,reader *r,unsigned n,unsigned *alignment) {
             else if (!strcmp(k,"llama.feed_forward_length")) m->ff=x;
             else if (!strcmp(k,"llama.block_count")) m->depth=x;
             else if (!strcmp(k,"llama.attention.head_count")) m->heads=x;
-            else if (!strcmp(k,"llama.attention.head_count_kv")) m->kv=x;
+            else if (!strcmp(k,"llama.attention.head_count_kv")) {if (!x || x>256) return 0;m->kv=x;}
             else if (!strcmp(k,"llama.rope.dimension_count")) rope=x;
             else if (!strcmp(k,"tokenizer.ggml.bos_token_id")) m->bos=x;
             else if (!strcmp(k,"tokenizer.ggml.eos_token_id")) m->eos=x;
@@ -145,6 +145,7 @@ static int portrait(lite *m,reader *r,unsigned n,unsigned *alignment) {
         } else if (!skip(r,t,1)) return 0;
         if (r->bad) return 0;
     }
+    if (m->kv==UINT32_MAX) m->kv=m->heads; /* Standard multi-head attention. */
     if (!arch || !spm || !got_words || !scores || train<8 || !m->depth || m->depth>256 ||
         !m->dim || m->dim>16384 || !m->ff || m->ff>65536 || !m->heads || m->heads>256 ||
         m->dim%m->heads || !m->kv || m->heads%m->kv || m->bos>=m->vocab || m->eos>=m->vocab ||

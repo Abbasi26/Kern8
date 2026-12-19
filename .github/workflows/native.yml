@@ -38,6 +38,7 @@ jobs:
           make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
           size k8lite
           ./k8lite scale.gguf --tokens 20 'Once upon a time'
+          ./k8native scale.gguf --tokens 20 "Once upon a time"
           for bin in k8lite k8native; do
             ./$bin tiny.gguf --tokens 20 --ids --draft 4 'Once upon a time' 'Once upon a time' 'Once upon a train' 'Once upon a time Once upon a time' 'Hello' 'Ein Bär'
           done
@@ -46,6 +47,10 @@ jobs:
           done
           cc -O2 -Wall -Wextra -Werror -std=c17 -Iinclude -Inative tests/test_decoder.c -L. -lk8lite -o test_decoder
           LD_LIBRARY_PATH="$PWD:$LD_LIBRARY_PATH" ./test_decoder tiny.gguf
+          cc -O3 -Wall -Wextra -Werror -Iinclude -Inative tests/q4_quality.c -L. -lk8lite -o quality
+          export LD_LIBRARY_PATH="$PWD:$LD_LIBRARY_PATH"
+          ./quality scale.gguf
+          ./quality tiny.gguf
           python3 tests/decoder.py k8lite k8native
           cc -std=c17 -O1 -g -DK8_SCALAR -fsanitize=address,undefined -no-pie -Iinclude native/{core,lite,cli,math,spm,gguf}.c -lm -o instrumented
           UBSAN_OPTIONS=halt_on_error=1 python3 tests/decoder.py instrumented
