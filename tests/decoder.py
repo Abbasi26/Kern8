@@ -46,9 +46,22 @@ if len(sys.argv) > 2:
 for fmt, size in [('full', 163840), ('q8', 43520), ('q4', 82560), ('q4-raw', 23040)]:
     result, info, _ = run(lite, ['--kv', fmt])
     assert info['kv_bytes'] == size
+    if fmt == 'q4':
+        assert result == base
     if fmt != 'q4-raw':
         assert result[0] == expected
     print(fmt, size, 'identical sequences', sum(a == b for a,b in zip(base,result)), len(base))
+# Exercise archive writes, ring wrap, invalidated prefix replay and draft rollback.
+long = ' '.join([prompt]*18)
+series = [long, long+' hello', ' '.join([prompt]*6), long, prompt]
+cold, _, stats = run(lite, ['--kv', 'q4', '--cold'], series)
+assert stats[0]['prompt'] > 64
+for draft in ('0', '8'):
+    warm, _, stats = run(lite, ['--kv', 'q4', '--draft', draft], series)
+    assert warm == cold
+    assert stats[2]['reused'] == 0
+    if draft == '8':
+        assert stats[0]['proposed'] > 0
 run(lite, ['--ctx', '16'], code=3)
 run(lite, ['--draft', '9'], code=1)
 run(lite, ['--chat'], code=2)
@@ -64,4 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
     path.write_bytes(raw[:start]+(4096).to_bytes(4, 'little')+raw[start+4:])
     assert run(lite, ['--kv-mib', '1'], [prompt], path)[1]['kv'] == 3
     run(lite, ['--kv-mib', '1', '--kv', 'q8'], file=path, code=6)
+    path.write_bytes(raw[:start]+(4608).to_bytes(4, 'little')+raw[start+4:])
+    run(lite, ['--kv-mib', '1'], file=path, code=6)
+    assert run(lite, ['--kv-mib', '1', '--kv', 'q4-raw'], [prompt], path)[1]['kv']==4
 print('decoder regression passed', lite.stat().st_size, 'bytes')

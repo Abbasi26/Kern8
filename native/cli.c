@@ -112,8 +112,10 @@ int main(int argc,char **argv) {
     if (rc) {fprintf(stderr,"Kern8 open failed (%d)\n",rc);return rc;}
     k8n_info info;
     k8n_describe(e,&info);
-    fprintf(stderr,"{\"backend\":\"%s\",\"ctx\":%u,\"vocab\":%u,\"kv\":%u,\"kv_bytes\":%" PRIu64 "}\n",
-            info.backend,info.context,info.vocab,info.kv,info.kv_bytes);
+    const char *policy=info.kv==K8N_Q4 && strcmp(info.backend,"libllama") ? "q4-window" :
+        info.kv==K8N_Q4_RAW ? "q4-raw" : info.kv==K8N_Q4 ? "q4" : info.kv==K8N_Q8 ? "q8" : "full";
+    fprintf(stderr,"{\"kv_policy\":\"%s\",\"backend\":\"%s\",\"ctx\":%u,\"vocab\":%u,\"kv\":%u,\"kv_bytes\":%" PRIu64 "}\n",
+            policy,info.backend,info.context,info.vocab,info.kv,info.kv_bytes);
     int32_t *ids=malloc(info.context*sizeof *ids);
     char *line=malloc(1048578);
     int from_stdin=i==argc;

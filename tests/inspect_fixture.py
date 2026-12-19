@@ -26,7 +26,7 @@ with Path(sys.argv[1]).open('rb') as file:
         data=value(unpack('I'))
         if isinstance(data,list):
             print(key,len(data),data[:5],data[-5:])
-                if key=='tokenizer.ggml.tokens': print('empty',data.count(''), 'byte fallback',sum('<0x%02X>'%i in data for i in range(256)))
+            if key=='tokenizer.ggml.tokens': print('empty',data.count(''), 'byte fallback',sum('<0x%02X>'%i in data for i in range(256)))
         else:
             print(key,str(data)[:160])
     for _ in range(n):
