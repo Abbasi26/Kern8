@@ -96,13 +96,15 @@ class Slot:
 
 class Runtime:
     def __init__(self, backend, capacity=32, workers=1, policy="robust", max_wait=30000,
-                 retention=300, rates=(250, 20, 50, 80)):
+                 retention=300, rates=(250, 20, 50, 80), monitor=None):
         if not 1 <= workers <= min(8, backend.props.slots) or not 1 <= capacity <= 64:
             raise Invalid("invalid_capacity_or_slot_count")
         self.backend, self.capacity = backend, capacity
         self.policy, self.max_wait, self.retention = policy, max_wait, retention
         self.cv = threading.Condition()
         self.stopping = False
+        self.monitor = monitor
+        self.stop_event = threading.Event()
         self.jobs = {}
         self.finished = deque()
         self.stats = Counter()
@@ -111,8 +113,18 @@ class Runtime:
         self.threads = [threading.Thread(target=self.worker, args=(slot,)) for slot in self.slots]
         self.threads += [threading.Thread(target=self.prepare) for _ in range(min(2, capacity))]
         self.threads.append(threading.Thread(target=self.reap))
+        if monitor is not None:
+            self.threads.append(threading.Thread(target=self.sample_gpu))
         for t in self.threads:
             t.start()
+
+    def sample_gpu(self):
+        while not self.stop_event.is_set():
+            sample = self.monitor.read()
+            with self.cv:
+                self.monitor.update(sample, time.monotonic())
+                self.cv.notify_all()
+            self.stop_event.wait(1)
 
     def reap(self):
         with self.cv:
@@ -219,6 +231,10 @@ class Runtime:
             with self.cv:
                 if self.stopping:
                     return
+                # Admit one request at a time under pressure. No running work is killed.
+                if self.monitor and self.monitor.view()["pressure"] and any(s.active for s in self.slots):
+                    self.cv.wait(1)
+                    continue
                 pending = [j for j in self.jobs.values() if j.state == "queued"]
                 if not pending:
                     self.cv.wait()
@@ -263,7 +279,7 @@ class Runtime:
     def status(self):
         with self.cv:
             times = sorted(self.latencies)
-            return dict(policy=self.policy, capacity=self.capacity, context=self.backend.props.context,
+            return dict(gpu=self.monitor.view() if self.monitor else None, policy=self.policy, capacity=self.capacity, context=self.backend.props.context,
                         states=dict(Counter(j.state for j in self.jobs.values() if not j.ended)),
                         counters=dict(self.stats), p95_ms=times[math.ceil(.95 * len(times))-1] if times else None,
                         slots=[dict(slot=s.index, busy=bool(s.active), **s.profile.snapshot()) for s in self.slots])
@@ -271,6 +287,7 @@ class Runtime:
     def close(self):
         with self.cv:
             self.stopping = True
+            self.stop_event.set()
             for job in list(self.jobs.values()):
                 self.cancel(job)
             self.cv.notify_all()

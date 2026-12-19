@@ -7,6 +7,7 @@ param(
     [ValidateRange(64,32768)][int]$Context = 4096,
     [ValidateRange(1,65535)][int]$Port = 8787,
     [ValidateRange(1,65535)][int]$Backend = 8080,
+    [ValidateRange(-1,255)][int]$MonitorGpu = -1,
     [switch]$Cpu
 )
 $ErrorActionPreference = 'Stop'
@@ -31,6 +32,7 @@ try {
     $Arguments = @('-m','kern8','--port',"$Port",'serve','--backend',"$Backend",
                    '--workers',"$Workers",'--context',"$Context")
     if ($Server) { $Arguments += @('--server',$Server,'--model',$Model) }
+    if ($MonitorGpu -ge 0) { $Arguments += @('--monitor-gpu',"$MonitorGpu") }
     if ($Cpu) { $Arguments += '--cpu' }
     Write-Host "Open http://127.0.0.1:$Port/ after startup. Stop with Ctrl+C." -ForegroundColor Cyan
     & $Python @Arguments

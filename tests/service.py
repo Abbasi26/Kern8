@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kern8.native import Backend
 from kern8.runtime import Runtime
 from kern8.server import Server
+from kern8.client import Client
+from scripts.live_benchmark import replay
 
 KEY = "test-only" * 4
 ready = threading.Event()
@@ -66,8 +68,20 @@ class Mock(BaseHTTPRequestHandler):
             pass
 
 
-def run(port, real=False, workers=1):
-    runtime = Runtime(Backend(port, 15000), capacity=16, workers=workers, policy="edf_prefix", retention=2)
+class Pressure:
+    def read(self):
+        return None
+
+    def update(self, sample, now):
+        pass
+
+    def view(self):
+        return {"pressure":True}
+
+
+def run(port, real=False, workers=1, pressure=False):
+    runtime = Runtime(Backend(port, 15000), capacity=16, workers=workers, policy="edf_prefix", retention=2,
+                      monitor=Pressure() if pressure else None)
     server = Server(0, runtime, KEY)
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
@@ -126,6 +140,12 @@ def run(port, real=False, workers=1):
         assert wait("jobs/"+task)["state"]=="done"
         assert json.loads(replies[2]["content"][0]["text"])["slots"]
         print("MCP subprocess to HTTP to native engine OK")
+        batch = [dict(prompt="Once upon a time",output=8,due_ms=10000,weight=5,expected="Grüße 🌍",at_ms=i*25) for i in range(3)]
+        measurement = replay(Client(KEY,server.server_port),batch,20)
+        assert len(measurement["results"])==3 and all(j["state"]=="done" for j in measurement["results"])
+        assert "Once upon a time" not in json.dumps(measurement)
+        if not real:
+            assert measurement["correct_points"]==15
         if real:
             return
         assert item["content"] == "Grüße 🌍" and item["on_time"]
@@ -140,7 +160,12 @@ def run(port, real=False, workers=1):
         release.clear()
         active = submit("hold")
         assert ready.wait(5)
-        if workers == 2:
+        if pressure:
+            later_key = submit("pending")
+            wait(later_key, ["queued"])
+            time.sleep(.15)
+            assert call("GET",later_key)["state"]=="queued"
+        elif workers == 2:
             later = wait(submit("concurrent"))
             assert later["slot"] != call("GET",active)["slot"]
         else:
@@ -154,6 +179,8 @@ def run(port, real=False, workers=1):
         call("DELETE",active)
         release.set()
         assert wait(active)["state"]=="cancelled"
+        if pressure:
+            assert wait(later_key)["state"]=="done"
         if workers == 1:
             assert wait(urgent)["state"]=="done"
             assert runtime.get(urgent[5:]).started <= runtime.get(group[0][5:]).started or not runtime.get(group[0][5:]).started
@@ -182,5 +209,6 @@ if __name__ == "__main__":
             try:
                 run(fixture.server_port)
                 run(fixture.server_port, workers=2)
+                run(fixture.server_port, workers=2, pressure=True)
             finally:
                 fixture.shutdown()

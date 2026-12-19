@@ -198,6 +198,7 @@ int k8_generate(const k8_endpoint *ep,const k8_job *job,unsigned slot,
     if (!usage || !emit || !job || !job->tokens || !job->length || !job->output ||
         (uint64_t)job->length+job->output>=K8_TOKENS || temp>2000 || slot>1023)
         return K8_ARGUMENT;
+    for (unsigned i=0;i<job->length;++i) if (job->tokens[i]<0) return K8_ARGUMENT;
     memset(usage,0,sizeof *usage);
     usage->fresh=-1;
     cJSON *obj=cJSON_CreateObject(), *arr=cJSON_CreateIntArray(job->tokens,(int)job->length);

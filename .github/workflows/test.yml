@@ -42,6 +42,7 @@ jobs:
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           set "VCPKG_ROOT=%VCPKG_INSTALLATION_ROOT%"
           dir "%VCPKG_ROOT%\installed\x64-windows\include\curl" || exit /b 1
+          where dumpbin.exe > dumpbin-path.txt || exit /b 1
           call build.cmd local || exit /b 1
           python tests\check.py || exit /b 1
           python tests\service.py || exit /b 1
@@ -63,10 +64,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Fetch official release checksum
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api repos/ggml-org/llama.cpp/releases/tags/b13491 > release.json
       - name: Build and verify llama-server CPU fixture
         run: |
           sudo apt-get update
@@ -75,7 +72,7 @@ jobs:
           curl -fsSL --retry 3 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
           echo "047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b  tiny.gguf" | sha256sum -c -
           name=llama-b13491-bin-ubuntu-x64.tar.gz
-          digest=$(jq -er --arg n "$name" '.assets[] | select(.name==$n) | .digest | select(startswith("sha256:")) | split(":")[1]' release.json)
+          digest=1dc044a1c54cde18bfbaa2aae2fbcdaf297e892d8d9dba6f9a277a778f07e42d
           curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/b13491/$name" -o server.tgz
           echo "Archive digest $digest"
           echo "$digest  server.tgz" | sha256sum -c -

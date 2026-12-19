@@ -5,16 +5,31 @@ $Dir = Join-Path $Root 'dist\Kern8'
 $Deps = Join-Path $env:VCPKG_INSTALLATION_ROOT 'installed\x64-windows'
 New-Item -ItemType Directory -Path $Dir -Force | Out-Null
 foreach ($Item in @('k8.exe','k8demo.exe','k8probe.exe','k8local.exe','k8live.dll','kern8.dll',
-                     'k8live.lib','kern8.lib','Start-Kern8.ps1','README.md','PLANER.md','include','examples','kern8','docs')) {
+                     'k8live.lib','kern8.lib','Start-Kern8.ps1','README.md','PLANER.md','BATCH.md','include','examples','kern8','docs','results','Kern8-Labor.html')) {
     Copy-Item -LiteralPath (Join-Path $Root $Item) -Destination $Dir -Recurse -Exclude '__pycache__','*.pyc'
 }
-foreach ($Name in @('libcurl','cjson')) {
-    Copy-Item -LiteralPath "$Deps\bin\$Name.dll" -Destination $Dir
+$Dumpbin = (Get-Content -LiteralPath "$Root\dumpbin-path.txt" | Select-Object -First 1).Trim()
+function Copy-Kern8Dependency([string]$Binary) {
+    $Listing = & $Dumpbin /DEPENDENTS $Binary
+    if ($LASTEXITCODE -ne 0) { throw "Dependency inspection failed for $Binary" }
+    foreach ($Line in $Listing) {
+        $Dll = $Line.Trim()
+        if ($Dll -notmatch '^[\w.-]+\.dll$') { continue }
+        if ((Test-Path -LiteralPath "$Deps\bin\$Dll") -and -not (Test-Path -LiteralPath "$Dir\$Dll")) {
+            Write-Host "Including $Dll for $Binary"
+            Copy-Item -LiteralPath "$Deps\bin\$Dll" -Destination $Dir
+            Copy-Kern8Dependency "$Dir\$Dll"
+        }
+    }
 }
-Get-ChildItem -Path "$Deps\bin\zlib*.dll" | Copy-Item -Destination $Dir
+Copy-Kern8Dependency "$Dir\k8live.dll"
+Copy-Kern8Dependency "$Dir\k8local.exe"
 foreach ($Name in @('curl','cjson','zlib')) {
     Copy-Item -LiteralPath "$Deps\share\$Name\copyright" -Destination "$Dir\$Name-license.txt"
 }
+Get-ChildItem $Dir
+New-Item -ItemType Directory -Path "$Dir\scripts" -Force | Out-Null
+Copy-Item -LiteralPath "$Root\scripts\live_benchmark.py","$Root\scripts\benchmark.py" -Destination "$Dir\scripts"
 Push-Location -LiteralPath $Dir
 try {
     Remove-Item Env:VCPKG_ROOT -ErrorAction SilentlyContinue

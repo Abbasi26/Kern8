@@ -12,6 +12,7 @@ import sys
 import time
 
 from .client import Client
+from .gpu import Monitor
 from .native import Backend, BackendError, POLICIES
 from .runtime import Runtime, Invalid
 from .server import Server
@@ -80,7 +81,8 @@ def serve(a, token):
         backend = Backend(a.backend, a.timeout * 1000)
         try:
             rt = Runtime(backend, a.capacity, a.workers, a.policy, a.max_wait, a.retention,
-                         (a.prefill, a.decode, a.overhead, a.reuse))
+                         (a.prefill, a.decode, a.overhead, a.reuse),
+                         Monitor(a.monitor_gpu, a.reserve) if a.monitor_gpu is not None else None)
         except BaseException:
             backend.close()
             raise
@@ -118,6 +120,7 @@ def main():
     s.add_argument("--model", type=Path)
     s.add_argument("--backend", type=number(1,65535), default=8080)
     s.add_argument("--context", type=number(64,32768), default=4096, help="tokens per slot in managed mode")
+    s.add_argument("--monitor-gpu", type=number(0,255), help="NVIDIA device index for memory pressure control")
     s.add_argument("--reserve", type=number(0,1048576), default=768, help="llama.cpp fit target, MiB")
     s.add_argument("--cache-ram", type=number(0,1048576), default=0, help="backend prompt cache, MiB")
     s.add_argument("--cpu", action="store_true")

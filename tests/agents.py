@@ -47,3 +47,15 @@ assert len(request("tools/list")["result"]["tools"])==4
 assert "error" in request("tools/call",name="kern8_get",arguments={"id":"../status"})
 assert "error" in request("tools/call",name="shell")
 print("history, checked evidence, branch cancellation and MCP lifecycle OK")
+
+from kern8.gpu import Monitor, parse_sample
+now = __import__("time").monotonic()
+m = Monitor(0,768)
+m.update(parse_sample("8192, 7000, 1150, 80"), now-1)
+m.update(parse_sample("8192, 7800, 340, 100"), now)
+assert m.view()["pressure"] and m.view()["joules"]==90
+m.update(parse_sample("8192, 7100, 1000, [N/A]"), now)
+assert not m.view()["pressure"] and m.view()["peak_used_mib"]==7800
+m.update(None,now)
+assert not m.view()["available"]
+print("GPU sample handling and estimated energy OK")

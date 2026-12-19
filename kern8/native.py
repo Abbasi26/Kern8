@@ -57,7 +57,7 @@ def load():
     path = ROOT / ("k8live.dll" if os.name == "nt" else "libk8live.so")
     # Python 3.8+ excludes PATH from default DLL dependency lookup.
     directory = None
-    if os.name == "nt" and os.environ.get("VCPKG_ROOT"):
+    if os.name == "nt" and not (ROOT / "libcurl.dll").exists() and os.environ.get("VCPKG_ROOT"):
         directory = os.add_dll_directory(str(Path(os.environ["VCPKG_ROOT"]) / "installed/x64-windows/bin"))
     try:
         lib = c.CDLL(str(path))

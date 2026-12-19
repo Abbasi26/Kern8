@@ -30,6 +30,10 @@ function status(s) {
   $("policy").textContent=s.policy;
   $("context").textContent=s.context.toLocaleString("de-DE");
   $("p95").textContent=s.p95_ms===null?"–":s.p95_ms+" ms";
+  $("gpu").hidden=!s.gpu;
+  if(s.gpu) $("memory").textContent=s.gpu.available ?
+    s.gpu.free_mib+" MiB frei · "+s.gpu.peak_used_mib+" MiB maximale Belegung"+
+    (s.gpu.pressure?" · Parallelität gedrosselt":"") : "Keine Messdaten verfügbar";
   $("slots").replaceChildren(...s.slots.map(slot=>{
     const row=node("div","","slot");
     const header=node("div","","row");
