@@ -28,7 +28,7 @@ k8.exe 7168 4797 640 768 3585 512
 
 ## Argumente und Auswertung
 
-Ohne Argumente gelten 7168 4797 640 768 3584 512. Andernfalls alle sechs Werte als ganze Dezimalzahlen angeben.
+Ohne Argumente gelten 7168 4797 640 768 3583 512. Andernfalls alle sechs Werte als ganze Dezimalzahlen angeben.
 
 1. Vor dem Modellstart verfügbarer Speicher in MiB
 2. Erwartete GPU-Belegung der Gewichte in MiB. Näherungsweise 4797 für 8B bzw. 2385 für 4B in Q4_K_M
@@ -37,7 +37,7 @@ Ohne Argumente gelten 7168 4797 640 768 3584 512. Andernfalls alle sechs Werte a
 5. Anzahl aller Eingabetokens einschließlich Vorlage und Spezialtokens
 6. Maximale Anzahl neu zu erzeugender Tokens
 
-Die JSON-Ausgabe nennt die kleinste ausreichende Standardstufe und ihre Speicherbilanz. max_context ist die größte passende Standardstufe aus 2048, 4096, 8192, 16384 und 32768. Der Rechner verwendet 144 KiB pro reserviertem Token. Andere Modellfamilien und KV-Formate brauchen eigene Formeln.
+Der Rechner addiert wie k8local ein Reservetoken zu Eingabe und Ausgabelimit. Die JSON-Ausgabe nennt die kleinste ausreichende Standardstufe und ihre Speicherbilanz. max_context ist die größte passende Standardstufe aus 2048, 4096, 8192, 16384 und 32768. Der Rechner verwendet 144 KiB pro reserviertem Token. Andere Modellfamilien und KV-Formate brauchen eigene Formeln.
 
 | Exitcode | Bedeutung |
 | --- | --- |
@@ -46,7 +46,7 @@ Die JSON-Ausgabe nennt die kleinste ausreichende Standardstufe und ihre Speicher
 | 2 | Mehr als 32768 Tokens. Keine Standardstufe gewählt. |
 | 3 | Ungültige Eingabe. |
 
-Bei 4097 Tokens scheitert die Standardstufe mit Exitcode 1. Für 4352 Tokens bleiben rechnerisch 351 MiB zusätzlich zur Reserve. Keine automatischen Änderungen an Modell oder Prompt. Bei 0 in alternate_context existiert kein alternativer Vorschlag.
+Bei 3584 + 512 + 1 = 4097 Tokens scheitert die Standardstufe mit Exitcode 1. Für 4352 Tokens bleiben rechnerisch 351 MiB zusätzlich zur Reserve. Keine automatischen Änderungen an Modell oder Prompt. Bei 0 in alternate_context existiert kein alternativer Vorschlag.
 
 ## Nächster Entwicklungsschritt
 

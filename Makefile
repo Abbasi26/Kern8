@@ -24,7 +24,17 @@ test: all
 	./test_robust
 	./k8demo
 	CC="$(CC)" python3 tests/check_probe.py
-integration: k8local libkern8.so
+integration: k8local libkern8.so libk8live.so test_live
+	./test_live
 	python3 tests/check.py
+	python3 tests/service.py
+	python3 tests/agents.py
 clean:
-	rm -f test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
+	rm -f test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
+
+LIVE_SRC = src/backend.c src/live.c src/queue.c
+LIVE_HDR = include/k8_live.h include/k8_queue.h
+libk8live.so: $(LIVE_SRC) $(LIVE_HDR)
+	$(CC) $(CPPFLAGS) $(CJSON_FLAGS) $(CFLAGS) -shared -fPIC $(LIVE_SRC) -lcurl $(CJSON_LIBS) -o $@
+test_live: tests/test_live.c $(LIVE_SRC) $(LIVE_HDR)
+	$(CC) $(CPPFLAGS) $(CJSON_FLAGS) $(CFLAGS) tests/test_live.c $(LIVE_SRC) -lcurl $(CJSON_LIBS) -o $@

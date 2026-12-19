@@ -2,7 +2,8 @@
 #define K8_PLAN_H
 #include <stdint.h>
 /* Cold start, one sequence. Target: original Qwen3 4B or 8B, FP16 KV.
-   All sizes are MiB. No device discovery or model loading. */
+   Adds one context token beyond prompt and output, like k8_schedule.
+   All memory sizes are MiB. No device discovery or model loading. */
 typedef struct {
     uint32_t available, weights, scratch, margin;
     uint32_t prompt_tokens, output_tokens;

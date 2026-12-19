@@ -1,0 +1,88 @@
+name: Kern8
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libcjson-dev libcurl4-openssl-dev
+      - run: make test integration CFLAGS="-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror"
+      - name: Local browser console
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install playwright
+          CHROMIUM="$(command -v google-chrome)" .venv/bin/python tests/ui.py
+      - name: Sanitizers
+        run: |
+          for name in plan queue robust; do
+            src=$name
+            if [ "$src" = robust ]; then src=queue; fi
+            cc -std=c17 -Iinclude -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie src/$src.c tests/test_$name.c -o instrumented
+            UBSAN_OPTIONS=halt_on_error=1 ./instrumented
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: MSVC x64 and local backend
+        shell: cmd
+        run: |
+          set "VCPKG_ROOT=%VCPKG_INSTALLATION_ROOT%"
+          "%VCPKG_ROOT%\vcpkg.exe" install curl:x64-windows cjson:x64-windows || exit /b 1
+          set "PATH=%VCPKG_ROOT%\installed\x64-windows\bin;%PATH%"
+          for /f "usebackq tokens=*" %%a in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%a"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "VCPKG_ROOT=%VCPKG_INSTALLATION_ROOT%"
+          dir "%VCPKG_ROOT%\installed\x64-windows\include\curl" || exit /b 1
+          where dumpbin.exe > dumpbin-path.txt || exit /b 1
+          call build.cmd local || exit /b 1
+          python tests\check.py || exit /b 1
+          python tests\service.py || exit /b 1
+          python tests\agents.py || exit /b 1
+      - name: Verify portable binaries
+        shell: powershell
+        run: |
+          $env:PYTHONDONTWRITEBYTECODE = '1'
+          ./scripts/package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kern8-Windows-x64
+          path: dist/Kern8/
+          if-no-files-found: error
+  inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and verify llama-server CPU fixture
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcjson-dev libcurl4-openssl-dev
+          make test_live libk8live.so
+          curl -fsSL --retry 3 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
+          echo "047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b  tiny.gguf" | sha256sum -c -
+          name=llama-b13491-bin-ubuntu-x64.tar.gz
+          digest=1dc044a1c54cde18bfbaa2aae2fbcdaf297e892d8d9dba6f9a277a778f07e42d
+          curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/b13491/$name" -o server.tgz
+          echo "Archive digest $digest"
+          echo "$digest  server.tgz" | sha256sum -c -
+          mkdir -p engine
+          tar -xzf server.tgz --strip-components=1 -C engine
+          export LD_LIBRARY_PATH="$PWD/engine"
+          engine/llama-server -m tiny.gguf --host 127.0.0.1 --port 8890 -c 512 -np 1 -ngl 0 --chat-template chatml > engine.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; tail -50 engine.log' EXIT
+          curl -fsS --retry 6 --retry-connrefused http://127.0.0.1:8890/health
+          ./test_live 8890
+          python3 tests/service.py 8890
+          python3 tests/managed.py engine/llama-server tiny.gguf

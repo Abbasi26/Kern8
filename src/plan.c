@@ -7,7 +7,7 @@ k8_status k8_plan(const k8_input *in, k8_result *out) {
     if (!out) return K8_INVALID;
     *out = empty;
     if (!in || !in->weights || !in->output_tokens) return K8_INVALID;
-    const uint64_t tokens = (uint64_t)in->prompt_tokens + in->output_tokens;
+    const uint64_t tokens = (uint64_t)in->prompt_tokens + in->output_tokens + 1u; /* same guard as k8_schedule */
     const uint64_t fixed = (uint64_t)in->weights + in->scratch + in->margin;
     for (size_t i = 0; i < sizeof buckets / sizeof buckets[0]; ++i) {
         const uint32_t ctx = buckets[i];

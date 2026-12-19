@@ -1,5 +1,11 @@
 #include "k8_queue.h"
 #include <stddef.h>
+#include <stdlib.h>
+
+typedef struct {
+    uint64_t finish, weighted;
+    uint32_t points, on, cold_points, cold_on;
+} prefix;
 
 typedef struct {
     const k8_batch *b;
@@ -8,6 +14,7 @@ typedef struct {
     uint64_t cost[K8_MAX+1][K8_MAX];
     k8_result_queue best;
     uint64_t trials;
+    prefix *memo;
 } search;
 
 static uint64_t duration(uint32_t n, uint32_t rate) {
@@ -32,23 +39,75 @@ static int better(int policy, const k8_result_queue *a, const k8_result_queue *b
     return a->weighted_ms<b->weighted_ms;
 }
 
+/* A previous prefix can dominate this one only with the same remaining
+   jobs and last job. For that pair, every suffix has identical step costs.
+   Cold elapsed time depends only on the set, not the order. An earlier
+   warm finish can only improve future deadline hits. Equal ranks retain
+   the first DFS prefix. Eviction only costs work, never correctness. */
+static int dominated(search *s, unsigned left, unsigned last,
+                     const k8_result_queue *p) {
+    if (!s->memo || p->count<2 || !(left & (left-1u))) return 0;
+    prefix *m=&s->memo[(size_t)left*s->b->count+last];
+    if (m->finish && m->finish<=p->finish_ms) {
+        if (s->policy==K8_ROBUST) {
+            if (m->cold_points!=p->cold_points) {
+                if (m->cold_points>p->cold_points) return 1;
+                goto remember;
+            }
+            if (m->cold_on!=p->cold_on_time) {
+                if (m->cold_on>p->cold_on_time) return 1;
+                goto remember;
+            }
+        }
+        if (m->points!=p->points) {
+            if (m->points>p->points) return 1;
+        } else if (m->on!=p->on_time) {
+            if (m->on>p->on_time) return 1;
+        } else if (m->finish<p->finish_ms || m->weighted<=p->weighted_ms) {
+            return 1;
+        }
+    }
+remember:
+    m->finish=p->finish_ms;
+    m->weighted=p->weighted_ms;
+    m->points=p->points;
+    m->on=p->on_time;
+    m->cold_points=p->cold_points;
+    m->cold_on=p->cold_on_time;
+    return 0;
+}
+
 static void visit(search *s, unsigned left, unsigned last, k8_result_queue path) {
     if (!left) {
         if (!s->trials || better(s->policy,&path,&s->best)) s->best=path;
         ++s->trials;
         return;
     }
+    if (dominated(s,left,last,&path)) {
+        uint64_t covered=1;
+        unsigned n=0;
+        for (unsigned bits=left;bits;bits&=bits-1u) covered*=++n;
+        s->trials+=covered;
+        return;
+    }
     const k8_batch *b=s->b;
     unsigned pick=K8_MAX;
-    if (s->policy==K8_PREFIX) {
+    if (s->policy==K8_PREFIX || s->policy==K8_EDF_PREFIX) {
+        uint64_t earliest=UINT64_MAX;
         unsigned saved=0;
         for (unsigned i=0;i<b->count;++i) if (left&(1u<<i)) {
             unsigned gain=b->job[i].length-s->fresh[last][i];
-            if (pick==K8_MAX || gain>saved) { pick=i; saved=gain; }
+            uint64_t due=(s->policy==K8_EDF_PREFIX && b->job[i].due_ms)
+                         ? b->job[i].due_ms : UINT64_MAX;
+            if (pick==K8_MAX || due<earliest || (due==earliest && gain>saved)) {
+                pick=i;
+                saved=gain;
+                earliest=due;
+            }
         }
     }
     for (unsigned i=0;i<b->count;++i) if (left&(1u<<i)) {
-        if (s->policy==K8_PREFIX && pick!=i) continue;
+        if (pick!=K8_MAX && pick!=i) continue;
         const k8_job *j=&b->job[i];
         k8_result_queue next=path;
         next.order[next.count++]=i;
@@ -79,7 +138,7 @@ int k8_schedule(const k8_batch *b, uint32_t done, unsigned last,
         b->context>1048576 || !b->prefill_tps || !b->decode_tps ||
         b->reuse_pct>100 || elapsed_ms>UINT32_MAX || done>>b->count ||
         (last!=K8_COLD && (last>=b->count || !(done&(1u<<last)))) ||
-        policy<K8_FIFO || policy>K8_ROBUST) return -1;
+        policy<K8_FIFO || policy>K8_EDF_PREFIX) return -1;
     search s={0};
     s.b=b;
     s.policy=policy;
@@ -100,7 +159,14 @@ int k8_schedule(const k8_batch *b, uint32_t done, unsigned last,
     }
     k8_result_queue start={0};
     start.finish_ms=start.cold_ms=elapsed_ms;
-    visit(&s,((1u<<b->count)-1)^done,last,start);
+    unsigned left=((1u<<b->count)-1)^done;
+    unsigned remaining=0;
+    for (unsigned bits=left;bits;bits&=bits-1u) ++remaining;
+    /* At most 144 KiB for 9 jobs. Fall back to the full DFS on OOM. */
+    if ((policy==K8_OPT || policy==K8_ROBUST) && remaining>=6)
+        s.memo=calloc((size_t)(1u<<b->count)*b->count,sizeof *s.memo);
+    visit(&s,left,last,start);
+    free(s.memo);
     *out=s.best;
     out->permutations=s.trials;
     return 0;
