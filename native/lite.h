@@ -24,7 +24,8 @@ typedef struct {
     matrix embedding,output,norm;
     layer *blocks;
     unsigned char *keys,*values;
-    size_t row;
+    size_t row,layer_bytes,hot_bytes;
+    unsigned high_water;
     float *work;
     void *gpu;
 } lite;
@@ -34,6 +35,8 @@ void lite_matvec(const matrix *w,const float *x,float *y);
 void lite_expand(const matrix *w,unsigned row,float *out);
 void lite_pack(unsigned char *dst,const float *src,unsigned n,unsigned fmt);
 void lite_unpack(float *dst,const unsigned char *src,unsigned n,unsigned fmt);
+void lite_archive(unsigned char *p,const float *src,unsigned n);
+void lite_restore(float *dst,const unsigned char *p,unsigned n);
 int lite_vocab(lite *m);
 #ifdef K8_CUDA
 #ifdef __cplusplus

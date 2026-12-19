@@ -59,6 +59,35 @@ make k8native libk8native.so
 
 Mit CUDA 12.8 unter Linux `make k8lite-cuda CUDA_ARCH=sm_75` bauen und z. B. `./k8lite-cuda model.gguf --gpu-layers 2 --tokens 32 "Once upon"` aufrufen. Bei positivem Wert bleiben der Ausgabekopf und die Matrizen der letzten gewählten Schichten auf der GPU. Die Projektionen lesen komprimierte Gewichte direkt. Attention, KV und Normalisierung bleiben auf der CPU. Kopien der Aktivierungen pro Projektion können den Vorteil aufheben. CI prüft die Kompilierung. Messungen und numerische Validierung auf einer RTX 2070 stehen aus.
 
+## Q4 in Lite
+
+~~~sh
+./k8lite model.gguf --kv q4 --ctx 4096 --tokens 64 "Once upon a time"
+~~~
+
+**Modellgewichte und KV-Cache sind getrennt.** Eine Datei mit Q4_0-Gewichten kann mit vollem KV-Cache laufen. Der Schalter `--kv q4` betrifft die beim Dekodieren erzeugten Schlüssel und Werte. Er konvertiert keine Modelldatei und erweitert die unterstützten Gewichtsformate nicht. In k8native gilt weiterhin die externe Q4_0-Implementierung von libllama.
+
+Lite meldet die tatsächlich aktive Variante in `kv_policy`.
+
+- **q4-window** ist die Lite-Einstellung für `--kv q4`. Die ersten acht und die jüngsten 32 Positionen bleiben in F32. Ab Position 41 wandert pro Schritt eine ältere Zeile ins Archiv. Je 16 Werte belegen dort acht Datenbytes und zwei F16-Werte für Minimum und Schrittweite. Acht zusätzliche Zeilen erlauben das Zurücknehmen von Entwürfen. Ist ein benötigter Präfix aus dem Ring gefallen, berechnet der Decoder die Eingabe erneut.
+- **q4-raw** ist über `--kv q4-raw` verfügbar. Dieser frühere Modus komprimiert jede Zeile sofort mit einer symmetrischen Skala pro 32 Werten. Die automatische Auswahl verwendet ihn wegen der größeren Abweichung nicht.
+- Ohne Speichergrenze bleibt full voreingestellt. Bei knappen Budgets prüft die automatische Auswahl full, Q8 und dann den gesamten hybriden Q4-Cache einschließlich Reserve. Passt keine Variante, bricht der Start mit Code 6 ab. Bei kurzen Kontexten kann Q8 weniger Speicher als der hybride Modus brauchen.
+
+Für Kontext C, KV-Breite D und L Schichten reserviert der hybride Cache in Bytes
+`2 × L × D × (4 × min(C,48) + 0,75 × max(C−40,0))`.
+Bei 4.096 Positionen sind das rund 80,3 % weniger als bei F32. Das ist eine Rechnung für KV-Nutzdaten, keine Aussage zum Gesamtverbrauch.
+
+### Prüfung der komprimierten Einträge
+
+[Der Vergleich](../tests/q4_quality.c) verwendet drei Starttexte je Modell. Vollpräzision liefert die gemeinsame Tokenfolge. Alle Varianten sehen nach einer Abweichung weiter dieselbe Eingabe. Gemessen wird, wie oft sie an Position 41 bis 120 das gleiche nächste Token bevorzugen. Diese Messung prüft die Cache-Abweichung innerhalb desselben Modells. Sie bewertet weder die Modellantwort fachlich noch garantiert sie identische frei erzeugte Texte.
+
+| Modell | Q4 bisher | Q4 mit Fenster |
+|---|---:|---:|
+| stories260K, F32-Gewichte | 106/240 | 230/240 |
+| stories15M, Q4_0-Gewichte und Q8_0-Ausgabe | 213/240 | 237/240 |
+
+[Der geprüfte Linux-Lauf](https://github.com/Abbasi26/Kern8/actions/runs/50498825097/job/155817377397) verarbeitete im Speichertest 4.041 Eingabe- und 20 Ausgabetokens mit 1.034.880 Byte KV-Speicher. Die CI verlangt mindestens 95 % Übereinstimmung pro Modell und eine Verbesserung gegenüber dem alten Modus. Beide Modelle besitzen 128 Trainingspositionen. Für den separaten Speichertest wird nur die Kontextangabe einer Testkopie auf 4.096 erweitert. Daraus folgt keine Aussage über die Antwortqualität bei 4.096 Tokens.
+
 ## Reproduzierbarer CPU-Vergleich
 
 [Messlauf mit stories260K](https://github.com/Abbasi26/Kern8/actions/runs/50488407697/job/155785472537) auf einem GitHub-Linux-Runner. Ein Thread, ein Warmlauf, anschließend Median aus 15 Generierungen mit geleertem Kontext bei geladenem Modell. Prompt „Once upon a time“, 20 Tokens einschließlich Ausgabe der IDs. Lite brauchte 953 µs, libllama 1.822 µs. Die Lite-Datei belegte 56.000 Byte auf dem Datenträger. Die Messung gilt nur für dieses winzige Modell und diesen Lauf. Sie erfasst weder Prozess-RAM noch Energie oder Geschwindigkeit auf großen Modellen.
@@ -67,6 +96,7 @@ Mit CUDA 12.8 unter Linux `make k8lite-cuda CUDA_ARCH=sm_75` bauen und z. B. `./
 |---|---:|---:|
 | F32 | 163.840 | 5/5 |
 | Q8 | 43.520 | 4/5 |
-| Q4 | 23.040 | 0/5 |
+| Q4 bisher (q4-raw) | 23.040 | 0/5 |
+| Q4 mit Fenster (neuer Lauf) | 82.560 | 5/5 |
 
-Die fünf Testfälle enthalten eine Wiederholung. Identische IDs sind ein Regressionstest. Für fachliche Qualität sind eigene Aufgaben erforderlich. Reproduktion mit `python3 tests/decoder.py k8lite k8native` im Projektordner mit tiny.gguf und den oben gesetzten Pfaden. Python wird nur für die Tests benötigt.
+Die fünf kurzen Testfälle enthalten eine Wiederholung und bleiben innerhalb des exakten Fensters. Identische IDs sind ein Regressionstest. Für fachliche Qualität sind eigene Aufgaben erforderlich. Reproduktion mit `python3 tests/decoder.py k8lite k8native` im Projektordner mit tiny.gguf und den oben gesetzten Pfaden. Python wird nur für die Tests benötigt.

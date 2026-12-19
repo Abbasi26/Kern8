@@ -15,6 +15,10 @@ jobs:
           curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
           echo '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b  tiny.gguf' | sha256sum -c -
           python3 tests/inspect_fixture.py tiny.gguf
+          curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/main/tinyllamas/stories15M-q4_0.gguf -o scale.gguf
+          sha256sum scale.gguf
+          echo '66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739  scale.gguf' | sha256sum -c -
+          python3 tests/inspect_fixture.py scale.gguf
           curl -fsSL --retry 4 https://github.com/ggml-org/llama.cpp/releases/download/b13491/llama-b13491-bin-ubuntu-x64.tar.gz -o server.tgz
           echo '1dc044a1c54cde18bfbaa2aae2fbcdaf297e892d8d9dba6f9a277a778f07e42d  server.tgz' | sha256sum -c -
           mkdir -p engine sdk
@@ -33,6 +37,9 @@ jobs:
           ./k8native tiny.gguf --tokens 16 --chatml 'Hello'
           make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
           size k8lite
+          ./k8lite scale.gguf --tokens 20 --ids "Once upon a time" > lite.ids
+          ./k8native scale.gguf --tokens 20 --ids "Once upon a time" > native.ids
+          diff -u native.ids lite.ids
           for bin in k8lite k8native; do
             ./$bin tiny.gguf --tokens 20 --ids --draft 4 'Once upon a time' 'Once upon a time' 'Once upon a train' 'Once upon a time Once upon a time' 'Hello' 'Ein Bär'
           done
@@ -41,6 +48,10 @@ jobs:
           done
           cc -O2 -Wall -Wextra -Werror -std=c17 -Iinclude -Inative tests/test_decoder.c -L. -lk8lite -o test_decoder
           LD_LIBRARY_PATH="$PWD:$LD_LIBRARY_PATH" ./test_decoder tiny.gguf
+          cc -O3 -Wall -Wextra -Werror -Iinclude -Inative tests/q4_quality.c -L. -lk8lite -o quality
+          export LD_LIBRARY_PATH="$PWD:$LD_LIBRARY_PATH"
+          ./quality scale.gguf
+          ./quality tiny.gguf
           python3 tests/decoder.py k8lite k8native
           cc -std=c17 -O1 -g -DK8_SCALAR -fsanitize=address,undefined -no-pie -Iinclude native/{core,lite,cli,math,spm,gguf}.c -lm -o instrumented
           UBSAN_OPTIONS=halt_on_error=1 python3 tests/decoder.py instrumented

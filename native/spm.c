@@ -23,6 +23,7 @@ int lite_vocab(lite *m) {
     m->mask=size-1;
     for (unsigned id=0;id<m->vocab;++id) {
         piece p=m->words[id];
+        if (!p.len) continue; /* Preserve reserved IDs without inserting empty pieces. */
         unsigned j=hash(p.s,p.len)&m->mask;
         while (m->table[j]) j=(j+1)&m->mask;
         m->table[j]=id+1;
