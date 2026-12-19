@@ -27,6 +27,7 @@ test: all
 integration: k8local libkern8.so libk8live.so test_live
 	./test_live
 	python3 tests/check.py
+	python3 tests/service.py
 clean:
 	rm -f test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
 

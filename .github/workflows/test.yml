@@ -39,6 +39,7 @@ jobs:
           dir "%VCPKG_ROOT%\installed\x64-windows\include\curl" || exit /b 1
           call build.cmd local || exit /b 1
           python tests\check.py || exit /b 1
+          python tests\service.py || exit /b 1
   inference:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -66,3 +67,5 @@ jobs:
           trap 'kill "$pid" || true; tail -50 engine.log' EXIT
           curl -fsS --retry 6 --retry-connrefused http://127.0.0.1:8890/health
           ./test_live 8890
+          python3 tests/service.py 8890
+          python3 tests/managed.py engine/llama-server tiny.gguf
