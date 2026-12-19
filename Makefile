@@ -9,7 +9,7 @@ k8demo: src/demo.c src/queue.c include/k8_queue.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/demo.c src/queue.c -o $@
 k8: src/main.c src/plan.c include/k8_plan.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/main.c src/plan.c -o $@
-k8local: src/local.c src/queue.c include/k8_queue.h
+k8local: src/local.c src/json_text.h src/queue.c include/k8_queue.h
 	$(CC) $(CPPFLAGS) $(CJSON_FLAGS) $(CFLAGS) src/local.c src/queue.c -lcurl $(CJSON_LIBS) -o $@
 k8probe: src/probe.c src/plan.c include/k8_plan.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/probe.c src/plan.c -ldl -o $@
@@ -33,7 +33,7 @@ clean:
 	rm -f k8lite-cuda $(CUDA_OBJ) k8native k8lite libk8native.so libk8lite.so test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
 
 LIVE_SRC = src/backend.c src/live.c src/queue.c
-LIVE_HDR = include/k8_live.h include/k8_queue.h
+LIVE_HDR = src/json_text.h include/k8_live.h include/k8_queue.h
 libk8live.so: $(LIVE_SRC) $(LIVE_HDR)
 	$(CC) $(CPPFLAGS) $(CJSON_FLAGS) $(CFLAGS) -shared -fPIC $(LIVE_SRC) -lcurl $(CJSON_LIBS) -o $@
 test_live: tests/test_live.c $(LIVE_SRC) $(LIVE_HDR)

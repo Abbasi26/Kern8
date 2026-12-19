@@ -59,3 +59,29 @@ assert not m.view()["pressure"] and m.view()["peak_used_mib"]==7800
 m.update(None,now)
 assert not m.view()["available"]
 print("GPU sample handling and estimated energy OK")
+
+# A provider can block beyond the requested deadline even when its data is valid.
+import threading
+import time
+class Late:
+    def __init__(self):
+        self.release = threading.Event()
+        self.cleaned = threading.Event()
+    def request(self, method, path, body=None):
+        if method == 'POST':
+            return {'id':'test'}
+        if method == 'DELETE':
+            self.cleaned.set()
+            return {}
+        self.release.wait(3)
+        return dict(state='done', complete=True, content='{"line":1,"quote":"OK"}')
+
+late = Late()
+start = time.monotonic()
+try:
+    result = evidence(late, "OK", "status?", timeout=.15)
+    assert result["timed_out"] and not result["verified"] and time.monotonic()-start < 1
+finally:
+    late.release.set()
+assert late.cleaned.wait(2)
+print("deadline and cleanup after blocked transport OK")

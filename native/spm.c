@@ -75,7 +75,7 @@ int engine_tokens(k8n_engine *e,const char *in,int chat,int32_t *ids,uint32_t ca
     int rc=K8N_BACKEND;
     if (!s || !a || !heap) goto done;
     unsigned count=0,size=0,len=0;
-    for (unsigned i=0;i<=bytes;) {
+    for (unsigned i=m->add_space ? 0u : 1u;i<=bytes;) {
         a[count]=(symbol){size,count-1,count+1};
         ++count;
         if (!i || in[i-1]==' ') {memcpy(s+size,SPACE,3);size+=3;++i;}
@@ -99,8 +99,8 @@ int engine_tokens(k8n_engine *e,const char *in,int chat,int32_t *ids,uint32_t ca
         offer(m,s,a,p.left,count,heap,&len);
     }
     rc=K8N_CONTEXT;
-    ids[0]=(int32_t)m->bos;
-    unsigned used=1;
+    unsigned used=0;
+    if (m->add_bos) ids[used++]=(int32_t)m->bos;
     for (unsigned i=0;i<count;i=a[i].next) {
         unsigned k=a[a[i].next].start-a[i].start;
         const char *p=s+a[i].start;
@@ -112,6 +112,10 @@ int engine_tokens(k8n_engine *e,const char *in,int chat,int32_t *ids,uint32_t ca
             if (k>cap-used) goto done;
             for (unsigned j=0;j<k;++j) ids[used++]=m->bytes[(unsigned char)p[j]];
         }
+    }
+    if (m->add_eos) {
+        if (used>=cap) goto done;
+        ids[used++]=(int32_t)m->eos;
     }
     *n=used;rc=0;
 done:

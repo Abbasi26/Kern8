@@ -200,10 +200,78 @@ def run(port, real=False, workers=1, pressure=False):
         server.server_close()
 
 
+
+class LongMock(Mock):
+    def do_GET(self):
+        self.send(dict(total_slots=1, default_generation_settings=dict(n_ctx=32768)))
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path == '/apply-template':
+            return self.send(dict(prompt=body['messages'][0]['content']))
+        if self.path == '/tokenize':
+            text = body['content']
+            samples = [r'JSON escape \u0000', 'ä'*90000, 'long', 'oversize', 'nul', 'aggregate']
+            return self.send(dict(tokens=[1, samples.index(text)+3]))
+        case = body['prompt'][1]-3
+        self.send_response(200)
+        self.end_headers()
+
+        def event(**row):
+            return b'data: '+json.dumps(row).encode()+b'\n\n'
+        n = 1
+        try:
+            if case == 2:
+                n = 30000
+                line = event(content='hello', stop=False, metadata='x'*96)
+                assert len(line)*n > 4*1024*1024
+                self.wfile.write(line*n)
+            elif case == 3:
+                self.wfile.write(event(content='x'*(4*1024*1024), stop=False))
+            elif case == 4:
+                self.wfile.write(event(content=chr(0), stop=False))
+            elif case == 5:
+                self.wfile.write(event(content='x'*1048576, stop=False)*5)
+            else:
+                self.wfile.write(event(content=r'\u0000', stop=False))
+            self.wfile.write(event(content='', stop=True, stop_type='eos',
+                                   truncated=False, tokens_predicted=n))
+        except OSError:
+            pass
+
+
+def boundaries():
+    with ThreadingHTTPServer(('127.0.0.1', 0), LongMock) as mock:
+        threading.Thread(target=mock.serve_forever, daemon=True).start()
+        rt = Runtime(Backend(mock.server_port, 30000))
+        srv = Server(0, rt, KEY)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            client = Client(KEY, srv.server_port, timeout=30)
+            def job(text, limit=8):
+                reply = client.request('POST','jobs',dict(prompt=text, max_tokens=limit))
+                return client.wait(reply['id'], timeout=30)
+            for text in (r'JSON escape \u0000', 'ä'*90000):
+                assert job(text)['content'] == r'\u0000'
+                assert ''.join(client.ask([dict(role='user',content=text)])) == r'\u0000'
+            row = job('long', 30000)
+            assert row['state']=='done' and row['content']=='hello'*30000
+            for text in ('oversize','nul','aggregate'):
+                assert job(text)['error']=='backend_protocol'
+            assert job(r'JSON escape \u0000')['state']=='done'
+            print('long SSE, bounded lines and content, literal escapes and UTF-8 OK')
+        finally:
+            srv.shutdown()
+            rt.close()
+            srv.server_close()
+            mock.shutdown()
+
+
 if __name__ == "__main__":
     if len(sys.argv)>1:
         run(int(sys.argv[1]), True)
     else:
+        boundaries()
         with ThreadingHTTPServer(("127.0.0.1",0), Mock) as fixture:
             threading.Thread(target=fixture.serve_forever,daemon=True).start()
             try:
