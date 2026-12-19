@@ -100,11 +100,7 @@ static cJSON *load(const char *path) {
     if (n>=3 && !memcmp(reply,"\xef\xbb\xbf",3)) json+=3;
     return parse(json);
 }
-static void prepare(k8_batch *b,cJSON *cfg) {
-    cJSON *props=call("props",0);
-    if (number(field(props,"total_slots"),1,1024)!=1) fail("start dedicated server with -np 1");
-    b->context=number(field(field(props,"default_generation_settings"),"n_ctx"),2,1048576);
-    if (b->context>MAXTOK) b->context=MAXTOK;
+static void validate_batch(k8_batch *b,cJSON *cfg) {
     b->prefill_tps=number(field(cfg,"prefill_tps"),1,10000000);
     b->decode_tps=number(field(cfg,"decode_tps"),1,10000000);
     b->overhead_ms=number(field(cfg,"overhead_ms"),0,60000);
@@ -113,7 +109,6 @@ static void prepare(k8_batch *b,cJSON *cfg) {
     if (!cJSON_IsArray(jobs)) fail("jobs must be an array");
     b->count=(unsigned)cJSON_GetArraySize(jobs);
     if (!b->count || b->count>K8_MAX) fail("expected 1..9 jobs");
-    cJSON_Delete(props);
     for (unsigned i=0;i<b->count;i++) {
         cJSON *j=cJSON_GetArrayItem(jobs,(int)i);
         k8_job *job=&b->job[i];
@@ -122,6 +117,18 @@ static void prepare(k8_batch *b,cJSON *cfg) {
         job->due_ms=number(field(j,"due_ms"),0,UINT32_MAX);
         const char *prompt=string(field(j,"prompt"));
         if (!prompt || !*prompt) fail("missing prompt");
+    }
+}
+static void prepare(k8_batch *b,cJSON *cfg) {
+    cJSON *props=call("props",0);
+    if (number(field(props,"total_slots"),1,1024)!=1) fail("start dedicated server with -np 1");
+    b->context=number(field(field(props,"default_generation_settings"),"n_ctx"),2,1048576);
+    if (b->context>MAXTOK) b->context=MAXTOK;
+    cJSON_Delete(props);
+    cJSON *jobs=field(cfg,"jobs");
+    for (unsigned i=0;i<b->count;i++) {
+        k8_job *job=&b->job[i];
+        const char *prompt=string(field(cJSON_GetArrayItem(jobs,(int)i),"prompt"));
         char *q=encode(cJSON_CreateString(prompt));
         check_size(snprintf(body,sizeof body,
             "{\"messages\":[{\"role\":\"user\",\"content\":%s}]}",q));
@@ -224,6 +231,8 @@ int main(int argc,char **argv) {
     port=strtol(argv[2],&end,10);
     if (*end || port<1 || port>65535) fail("port out of range");
     cJSON *cfg=load(argv[3]);
+    k8_batch b={0};
+    validate_batch(&b,cfg);
     if (curl_global_init(CURL_GLOBAL_DEFAULT)!=CURLE_OK) fail("curl init");
     http=curl_easy_init();
     headers=curl_slist_append(NULL,"Content-Type: application/json");
@@ -234,7 +243,6 @@ int main(int argc,char **argv) {
     SET(CURLOPT_CONNECTTIMEOUT,5L);
     SET(CURLOPT_TIMEOUT,300L);
     SET(CURLOPT_WRITEFUNCTION,sink);
-    k8_batch b={0};
     uint64_t start=clock_ms();
     prepare(&b,cfg);
     cJSON_Delete(cfg);
