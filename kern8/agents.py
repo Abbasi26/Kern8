@@ -12,6 +12,17 @@ from .client import Client
 _search_slots = threading.BoundedSemaphore(64)
 
 
+def _wait_until(event, deadline):
+    # A platform wait can round its timeout down. Never declare expiration
+    # until the worker and the caller agree on the monotonic deadline.
+    while not event.is_set():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        event.wait(left)
+    return time.monotonic() < deadline
+
+
 @dataclass(frozen=True)
 class History:
     parent: object = None
@@ -146,8 +157,7 @@ def evidence(client, document, question, *, attempts=2, parallel=False, timeout=
         _search_slots.release()
         raise
     # Socket timeouts alone cannot bound a trickling response or a custom client.
-    ready.wait(max(0, deadline-time.monotonic()))
-    if ready.is_set() and time.monotonic() < deadline:
+    if _wait_until(ready, deadline):
         if failures:
             raise failures[0]
         if result:

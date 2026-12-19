@@ -76,11 +76,24 @@ class Late:
         self.release.wait(3)
         return dict(state='done', complete=True, content='{"line":1,"quote":"OK"}')
 
+from kern8.agents import _wait_until
+
+class EarlyWake:
+    calls = 0
+
+    def is_set(self):
+        return self.calls >= 2
+
+    def wait(self, left):
+        self.calls += 1
+        return self.is_set()
+
+assert _wait_until(EarlyWake(), time.monotonic()+1)
 late = Late()
 start = time.monotonic()
 try:
     result = evidence(late, "OK", "status?", timeout=.15)
-    assert result["timed_out"] and not result["verified"] and time.monotonic()-start < 1
+    assert result["timed_out"] and not result["verified"] and .15 <= time.monotonic()-start < 1
 finally:
     late.release.set()
 assert late.cleaned.wait(2)
