@@ -23,6 +23,7 @@ test: all
 	$(CC) $(CPPFLAGS) $(CFLAGS) src/queue.c tests/test_robust.c -o test_robust
 	./test_robust
 	./k8demo
+	CC="$(CC)" python3 tests/check_probe.py
 integration: k8local libkern8.so
 	python3 tests/check.py
 clean:
