@@ -7,6 +7,7 @@
 [Selbsttest im entpackten Paket](docs/NATIVE.md#selbsttest-im-entpackten-paket) · **[Anleitung, Pakete und Messungen](docs/NATIVE.md)** · [Builds für Windows und Linux](https://github.com/Abbasi26/Kern8/actions/workflows/native.yml?query=branch%3Amain+is%3Asuccess)
 
 - **k8lite** führt klassische dichte LLaMA-Modelle mit SentencePiece in eigenem C17-Code aus. Die Windows-EXE braucht nur eine kompatible GGUF-Datei. Unter Linux genügt `make k8lite`.
+- [**TinyLlama 1.1B mit Q4_K_M**](docs/NATIVE.md#tinyllama-11b-mit-q4_k_m) läuft auf Windows und Linux direkt in Lite. Der Decoder verarbeitet Q4_K und Q6_K parallel aus der Modelldatei.
 - [**Q4-Cache in Lite**](docs/NATIVE.md#q4-in-lite) schützt den Anfang und die jüngsten Tokens vor Quantisierung. Mit `--kv q4` aktivieren. Der bisherige Modus bleibt über `--kv q4-raw` vergleichbar.
 - **k8native** bindet llama.cpp direkt ein und deckt weitere GGUF-Varianten ab. Beide Varianten bieten eine [C-Schnittstelle](include/k8_engine.h), Streaming, Präfixwiederverwendung und ein wählbares KV-Budget.
 - **Kern8 Live 0.4** bietet die Oberfläche, Warteschlange für mehrere lokale Anwendungen und MCP über einen separaten Modellserver.

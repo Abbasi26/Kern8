@@ -30,6 +30,34 @@ if ((Get-FileHash tiny.gguf).Hash -ne '047bf46455a544931cff6fef14d7910154c56afbc
 
 Der zweite Aufruf im selben Prozess verwendet vier der fünf Eingabetokens wieder. Die Fortsetzung beginnt im Referenzlauf mit „, there was a little girl named Lily“. Zum Selbstbau in einer Visual Studio x64 Native Tools Command Prompt `build-lite.cmd` ausführen. Die EXE ist eigenständig. Die DLL dient zur Einbettung.
 
+## TinyLlama 1.1B mit Q4_K_M
+
+Für eine Textfortsetzung mit eigenem Decoder unter Windows x64 im entpackten Ordner ausführen. Der einmalige Download benötigt rund 670 MB. Bei vorhandenem Modell genügen die Prüfsumme und der letzte Aufruf.
+
+~~~powershell
+$url = 'https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf'
+curl.exe -fL --retry 4 $url -o billion.gguf
+if ($LASTEXITCODE -ne 0) { throw 'Download fehlgeschlagen' }
+if ((Get-FileHash billion.gguf).Hash -ne '9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0') { throw 'Falsche Modelldatei' }
+.\k8lite.exe billion.gguf --ctx 2048 --kv-mib 20 --threads 4 --tokens 32 "Once upon a time"
+~~~
+
+Unter Linux mit derselben Datei `./k8lite billion.gguf --ctx 2048 --kv-mib 20 --threads 4 --tokens 32 "Once upon a time"` ausführen. Das Budget von 20 MiB gilt nur für den KV-Cache. Bei dieser Datei wählt Lite dafür automatisch `q4-window`. Die Meldung auf stderr zeigt die aktive Variante, Threadzahl und reservierten Bytes. Lite verwendet ohne Vorgabe bis zu vier Threads ab Modellbreite 512. Mit `--threads 1` bis `--threads 64` lässt sich die Teamgröße festlegen. Kleine Matrizen rechnet der aufrufende Thread allein.
+
+### Gemessene Grenzen
+
+[Linux-Vergleich](https://github.com/Abbasi26/Kern8/actions/runs/50510749635/job/155854280512) mit derselben GGUF-Datei auf einem GitHub-Runner. Zwei englische Rohtexte, pro Variante ein Aufwärmlauf je Text, dann Median aus sechs Anfragen mit jeweils 16 Ausgabetokens. Modell geladen, Kontext vor jeder Anfrage geleert. Alle 32 verglichenen Token-IDs waren gleich. [Windows](https://github.com/Abbasi26/Kern8/actions/runs/50510749635/job/155854280166) prüfte die ersten acht IDs pro Text.
+
+| Decoder | Threads | Erstes Token | Gesamt |
+|---|---:|---:|---:|
+| Lite F32-Cache | 1 | 990 ms | 3.959 ms |
+| Lite F32-Cache | 4 | 528 ms | 2.124 ms |
+| libllama b13491 F16-Cache | 4 | 90 ms | 559 ms |
+
+Bei 2.048 reservierten Positionen sank der KV-Speicher in Lite von 88 auf 18,24 MiB. [Der separate Q4-Test](../tests/scale.c) verglich pro Starttext 128 Positionen bei gemeinsamer, von F32 vorgegebener Fortsetzung. Nach dem exakten Fenster von 40 Positionen traf Q4 dieselbe Top-1-Entscheidung bei 82/88 (Englisch), 87/88 (Deutsch) und 88/88 (C-Code). Das misst keine Antwortqualität. Schon eine einzelne Abweichung kann die freie Fortsetzung verändern.
+
+Zur Wiederholung unter Actions den Workflow [Billion-parameter CPU validation](../.github/workflows/scale.yml) manuell starten. Die Zeitmessungen stehen im Artefakt TinyLlama-timings. Der zusätzliche Langtest wiederholt einen synthetischen Prompt mit mindestens 1.000 Tokens und vergleicht die Ausgaben mit und ohne Präfixwiederverwendung.
+
 ## Linux x86-64
 
 ~~~sh
@@ -38,21 +66,21 @@ make k8lite libk8lite.so
 ./k8lite tiny.gguf --tokens 20 --kv q8 --ids "Once upon a time"
 ~~~
 
-Nach dem Entpacken des GitHub-Artefakts bei Bedarf `chmod +x k8lite k8native` ausführen. Für den Bau aus den Quellen genügt für Lite ein C17-Compiler mit libm und make.
+Nach dem Entpacken des GitHub-Artefakts bei Bedarf `chmod +x k8lite k8native` ausführen. Für den Bau aus den Quellen genügt für Lite ein C17-Compiler mit libm, pthreads und make.
 
 ### Welcher Decoder passt?
 
 | Merkmal | k8lite | k8native |
 |---|---|---|
-| Laufzeit | Eigener C17-Decoder, ein CPU-Thread, AVX2 für F32 bei GCC/x86-64 mit Fallback | Direkt gelinktes libllama, getestet mit [b13491](https://github.com/ggml-org/llama.cpp/releases/tag/b13491) unter Linux |
+| Laufzeit | Eigener C17-Decoder, parallele CPU-Projektionen, AVX2 für F32 und K-Blöcke auf unterstützten x64-CPUs mit Fallback | Direkt gelinktes libllama, getestet mit [b13491](https://github.com/ggml-org/llama.cpp/releases/tag/b13491) unter Linux |
 | Modell | GGUF v3, klassische dichte LLaMA mit standardmäßiger RoPE, RMSNorm, GQA und SwiGLU, SentencePiece mit Byte-Fallback | Decoder mit gleich breiten K/V-Köpfen und regulärem KV-Cache, ohne rekurrente oder hybride Netze |
-| Matrizen | F32, F16, Q8_0, Q4_0, Normgewichte F32 | Vom jeweiligen llama.cpp-Build unterstützt |
+| Matrizen | F32, F16, Q8_0, Q4_0, Q4_K, Q6_K, Normgewichte F32 | Vom jeweiligen llama.cpp-Build unterstützt |
 | Eingabe | Rohe Textfortsetzung | Rohtext, einzelne Nutzernachricht mit Modellvorlage über --chat oder explizit --chatml |
 | GPU | Optionaler eigener CUDA-Build | Passendes GPU-Backend von llama.cpp erforderlich |
 
 Lite wertet die booleschen GGUF-Schalter `tokenizer.ggml.add_bos_token`, `add_eos_token` und `add_space_prefix` aus. Fehlen sie, gelten BOS an, EOS aus und ein zusätzliches führendes Leerzeichen. Widersprüchliche oder falsch typisierte Schalter und aktiviertes `remove_extra_whitespaces` führen zu Modellfehler 2. Die C-Schnittstelle erwartet UTF-8 für Pfade und Texte. Die Windows-EXE wandelt Unicode-Argumente direkt in UTF-8 um. Umgeleitete Eingaben als UTF-8 übergeben.
 
-Q4_K_M und Qwen sind kein Einsatzgebiet für Lite. Dafür zuerst k8native mit passender llama.cpp-Version oder [Live](LIVE.md) prüfen. Lite implementiert einen begrenzten Satz an Metadaten und Tokenizer-Regeln. Bei neuen Modellen Token und Ausgabe gegen eine Referenz prüfen. Während des Betriebs die gemappte Datei unverändert lassen.
+Q4_K_M bezeichnet eine Mischung von Gewichtsformaten. Lite benötigt eine kompatible Architektur und muss jeden Tensor lesen können. Für Qwen und andere Architekturen zuerst k8native mit passender llama.cpp-Version oder [Live](LIVE.md) prüfen. Lite implementiert einen begrenzten Satz an Metadaten und Tokenizer-Regeln. Bei neuen Modellen Token und Ausgabe gegen eine Referenz prüfen. Während des Betriebs die gemappte Datei unverändert lassen.
 
 Für k8native die zu b13491 passenden Header in sdk/ und die entpackten Bibliotheken einschließlich Backends in engine/ bereitstellen. Die [CI](../.github/workflows/native.yml) enthält Download, Prüfsummen und Header-Revision für Linux.
 
