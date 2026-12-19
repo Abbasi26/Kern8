@@ -32,3 +32,11 @@ jobs:
           ./k8native tiny.gguf --tokens 20 --ids 'Once upon a time' 'Once upon a time' 'Once upon a train'
           ./k8native tiny.gguf --tokens 20 --ids --draft 4 'Once upon a time' 'Once upon a time' 'Once upon a train'
           ./k8native tiny.gguf --tokens 16 --chatml 'Hello'
+          make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
+          size k8lite
+          for bin in k8lite k8native; do
+            ./$bin tiny.gguf --tokens 20 --ids --draft 4 'Once upon a time' 'Once upon a time' 'Once upon a train' 'Once upon a time Once upon a time' 'Hello' 'Ein Bär'
+          done
+          for fmt in full q8 q4; do
+            ./k8lite tiny.gguf --tokens 20 --kv "$fmt" 'Once upon a time'
+          done

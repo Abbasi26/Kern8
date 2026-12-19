@@ -48,3 +48,9 @@ k8native: native/cli.c native/core.c native/llama.c $(NATIVE_HDR)
 	$(CC) $(NATIVE_FLAGS) $(CFLAGS) $(filter %.c,$^) $(NATIVE_LIBS) -o $@
 libk8native.so: native/core.c native/llama.c $(NATIVE_HDR)
 	$(CC) $(NATIVE_FLAGS) $(CFLAGS) -fPIC -shared $(filter %.c,$^) $(NATIVE_LIBS) -o $@
+
+LITE_SRC = native/core.c native/lite.c native/gguf.c native/spm.c native/math.c
+k8lite: native/cli.c $(LITE_SRC) $(NATIVE_HDR) native/lite.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -lm -o $@
+libk8lite.so: $(LITE_SRC) $(NATIVE_HDR) native/lite.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $(filter %.c,$^) -lm -o $@
