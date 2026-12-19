@@ -1,0 +1,26 @@
+name: Native inference
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pinned model and native reference library
+        run: |
+          curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
+          echo '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b  tiny.gguf' | sha256sum -c -
+          python3 tests/inspect_fixture.py tiny.gguf
+          curl -fsSL --retry 4 https://github.com/ggml-org/llama.cpp/releases/download/b13491/llama-b13491-bin-ubuntu-x64.tar.gz -o server.tgz
+          echo '1dc044a1c54cde18bfbaa2aae2fbcdaf297e892d8d9dba6f9a277a778f07e42d  server.tgz' | sha256sum -c -
+          mkdir -p engine sdk
+          tar -xzf server.tgz --strip-components=1 -C engine
+          ls -l engine
+          for h in include/llama.h ggml/include/{ggml,ggml-alloc,ggml-backend,ggml-cpu,ggml-opt,gguf}.h; do
+            curl -fsSL --retry 4 "https://raw.githubusercontent.com/ggml-org/llama.cpp/e06355a3670313e2aa44143c7d25911e32c04f90/$h" -o "sdk/${h##*/}"
+          done
+          LD_LIBRARY_PATH="$PWD/engine" engine/llama-cli --version
