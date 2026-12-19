@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['kern8/scale-tinyllama']
+    paths: ['native/**', 'tests/scale.*', '.github/workflows/scale.yml', 'Makefile', 'build-lite.cmd', 'include/k8_engine.h']
 permissions:
   contents: read
 jobs:
@@ -39,6 +40,20 @@ jobs:
         run: |
           cc -O3 -std=c17 -Wall -Wextra -Werror -Iinclude -Inative tests/scale.c -L. -lk8lite -o quality
           LD_LIBRARY_PATH="$PWD" ./quality billion.gguf
+      - name: Long Q4 prompt with automatic cache selection
+        run: |
+          python3 - <<'PYTHON'
+          import json, subprocess
+          prompt = " the" * 1000
+          p = subprocess.run(["./k8lite", "billion.gguf", "--ctx", "2048", "--kv-mib", "20",
+                              "--tokens", "8", "--ids", prompt, prompt], capture_output=True, text=True, check=True)
+          print(p.stderr, p.stdout)
+          meta, cold, warm = map(json.loads, p.stderr.splitlines())
+          assert meta["kv_policy"] == "q4-window" and meta["kv_bytes"] <= 20*1024**2
+          assert cold["prompt"] >= 1000 and warm["reused"] == cold["prompt"]-1
+          a,b = p.stdout.splitlines()
+          assert a.strip() and a == b
+          PYTHON
   windows-tinyllama:
     runs-on: windows-latest
     timeout-minutes: 10

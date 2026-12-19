@@ -4,10 +4,27 @@
 #include <emmintrin.h>
 #define K8_SSE2 1
 #endif
-#if defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
+#if defined(_MSC_VER) && defined(_M_X64) && !defined(K8_SCALAR)
+#include <intrin.h>
 #include <immintrin.h>
-__attribute__((target("avx2")))
-static float dot8(const float *a,const float *b,unsigned n) {
+/* Keep the rest of the binary baseline x64, even on older Windows CPUs. */
+#define K8_AVX2 __declspec(noinline)
+static int has_avx2(void) {
+    int r[4];
+    __cpuid(r,0);
+    if (r[0]<7) return 0;
+    __cpuid(r,1);
+    if ((r[2]&0x18000000)!=0x18000000 || (_xgetbv(0)&6)!=6) return 0;
+    __cpuidex(r,7,0);
+    return (r[1]&32)!=0;
+}
+#elif defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
+#include <immintrin.h>
+#define K8_AVX2 __attribute__((target("avx2")))
+#define has_avx2() __builtin_cpu_supports("avx2")
+#endif
+#ifdef K8_AVX2
+K8_AVX2 static float dot8(const float *a,const float *b,unsigned n) {
     __m256 sum=_mm256_setzero_ps();
     unsigned i=0;
     for (;i+8<=n;i+=8)
@@ -93,10 +110,14 @@ static void expand_k(const unsigned char *p,unsigned type,float *out) {
             out[j]=d*(int8_t)p[192+j/16]*k6_code(p,j);
     }
 }
-#if defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
-#define K8_AVX2 __attribute__((target("avx2")))
+#ifdef K8_AVX2
 /* Fuse unpacking, scaling and reduction. No expanded weight matrix. */
-K8_AVX2 static inline __m256i bytes8(const unsigned char *p) {
+#ifdef _MSC_VER
+static __forceinline
+#else
+K8_AVX2 static inline
+#endif
+__m256i bytes8(const unsigned char *p) {
     return _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i *)p));
 }
 K8_AVX2 static float dot_k(const unsigned char *p,unsigned type,const float *x,unsigned n) {
@@ -157,20 +178,23 @@ void lite_expand(const matrix *w,unsigned row,float *out) {
     } else lite_unpack(out,p,w->cols,w->type==0?K8N_FULL:w->type==8?K8N_Q8:K8N_Q4);
 }
 void lite_matvec(const matrix *w,const float *x,float *y) {
+#ifdef K8_AVX2
+    int vectorize=has_avx2();
+#endif
     for (unsigned i=0;i<w->rows;++i) {
         const unsigned char *p=w->p+w->stride*i;
         float sum=0;
         if (w->type==0) {
             const float *a=(const float *)p;
-#if defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
-            if (__builtin_cpu_supports("avx2")) {y[i]=dot8(a,x,w->cols);continue;}
+#ifdef K8_AVX2
+            if (vectorize) {y[i]=dot8(a,x,w->cols);continue;}
 #endif
             for (unsigned j=0;j<w->cols;++j) sum+=a[j]*x[j];
         } else if (w->type==1) {
             for (unsigned j=0;j<w->cols;++j) sum+=half(p+j*2)*x[j];
         } else if (w->type==K8_Q4_K || w->type==K8_Q6_K) {
-#if defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
-            if (__builtin_cpu_supports("avx2")) {y[i]=dot_k(p,w->type,x,w->cols);continue;}
+#ifdef K8_AVX2
+            if (vectorize) {y[i]=dot_k(p,w->type,x,w->cols);continue;}
 #endif
             unsigned bytes=w->type==K8_Q4_K ? K8_K4_BYTES : K8_K6_BYTES;
             for (unsigned j=0;j<w->cols;j+=256,p+=bytes) {

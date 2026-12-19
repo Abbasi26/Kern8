@@ -37,6 +37,10 @@ jobs:
           ./k8native tiny.gguf --tokens 16 --chatml 'Hello'
           make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
           size k8lite
+          for flags in '-O3' '-O1 -DK8_SCALAR -fsanitize=address,undefined -no-pie'; do
+            cc $flags -std=c17 -Wall -Wextra -Werror -Iinclude -Inative tests/test_kblocks.c native/math.c native/workers.c -pthread -lm -o test_kblocks
+            UBSAN_OPTIONS=halt_on_error=1 ./test_kblocks
+          done
           sh test-kern8lite.sh tiny.gguf
           ./k8lite scale.gguf --tokens 20 --ids "Once upon a time" > lite.ids
           ./k8native scale.gguf --tokens 20 --ids "Once upon a time" > native.ids
@@ -80,6 +84,8 @@ jobs:
           for /f "usebackq tokens=*" %%a in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%a"
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           call build-lite.cmd || exit /b 1
+          cl /nologo /O2 /MT /std:c17 /W4 /Iinclude /Inative tests\test_kblocks.c native\math.c native\workers.c /Fe:test_kblocks.exe || exit /b 1
+          test_kblocks.exe || exit /b 1
       - shell: pwsh
         run: |
           curl.exe -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
