@@ -68,7 +68,7 @@ int main(int argc,char **argv) {
     printf("CUDA %ld: %s, free %zu / %zu MiB. Estimates, cold start only.\n",
            idx,name,free_b/1048576,total_b/1048576);
     for (unsigned i=0;i<2;++i) {
-        k8_input in={(uint32_t)(free_b/1048576),i?4797u:2385u,640,768,3584,512};
+        k8_input in={(uint32_t)(free_b/1048576),i?4797u:2385u,640,768,3583,512};
         k8_result r;
         k8_status state=k8_plan(&in,&r);
         printf("Qwen3-%uB Q4_K_M FP16-KV: 4096 %s (%+" PRId64 " MiB), max standard %u\n",

@@ -55,7 +55,7 @@ def main():
     p.add_argument('--batch',type=Path,default=Path('examples/office.json'))
     p.add_argument('--context',type=int,default=4096)
     p.add_argument('--layers',default='99')
-    p.add_argument('--rounds',type=int,default=4)
+    p.add_argument('--rounds',type=int,default=5)
     a=p.parse_args()
     if not 1<=a.rounds<=100 or not 1<=a.context<=32768: p.error('invalid context or rounds')
     for f in [a.client,a.model,a.server,a.batch]:
@@ -65,7 +65,7 @@ def main():
         p.error('each job needs an expected string')
     csvout=csv.writer(sys.stdout,lineterminator='\n')
     csvout.writerow(['round','policy','prompt_n','generated','service_ms','client_wall_ms','correct','correct_on_time','correct_points','order'])
-    policies=['fifo','prefix','optimal','robust']
+    policies=['fifo','prefix','optimal','robust','edf_prefix']
     for i in range(a.rounds):
         for name in policies:
             csvout.writerow([i+1]+measure(a,name,jobs))

@@ -78,14 +78,14 @@ class Test(BaseHTTPRequestHandler):
 with HTTPServer(('127.0.0.1',0),Test) as server,tempfile.TemporaryDirectory() as td:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     cfg=Path(td)/'batch.json'
-    for mode in ['check','ok','overflow','multislot','error','cut','limit','invalid','lateinvalid','fifo','prefix','robust']:
+    for mode in ['check','ok','overflow','multislot','error','cut','limit','invalid','lateinvalid','fifo','prefix','robust','edf_prefix']:
         calls.clear()
         requests.clear()
         texts=['A'*70+'ü','B'*50,'A'*70+'ß','x' if mode!='overflow' else 'X'*250]
         jobs=[dict(prompt=x,output=8,due_ms=600 if x=='x' else 0,weight=5) for x in texts]
         if mode=='lateinvalid': jobs[-1]['weight']=0
         cfg.write_text(json.dumps(dict(jobs=jobs,prefill_tps=100,decode_tps=20,overhead_ms=10,reuse_pct=101 if mode=='invalid' else 100)),encoding='utf-8-sig')
-        p=subprocess.run([str(Path('k8local.exe' if windows else 'k8local').resolve()),mode if mode in ('check','fifo','prefix','robust') else 'optimal',str(server.server_port),str(cfg)],capture_output=True,timeout=10)
+        p=subprocess.run([str(Path('k8local.exe' if windows else 'k8local').resolve()),mode if mode in ('check','fifo','prefix','robust','edf_prefix') else 'optimal',str(server.server_port),str(cfg)],capture_output=True,timeout=10)
         rows=[json.loads(line) for line in p.stdout.splitlines()]
         if mode in ('invalid','overflow','multislot'):
             assert p.returncode==2 and not calls
@@ -94,14 +94,14 @@ with HTTPServer(('127.0.0.1',0),Test) as server,tempfile.TemporaryDirectory() as
         elif mode in ('error','cut'):
             assert p.returncode==2 and len(calls)==1
         elif mode=='check':
-            assert not p.returncode and not calls and len(rows)==5
+            assert not p.returncode and not calls and len(rows)==6
         else:
             assert not p.returncode and sorted(calls)==sorted(texts),p.stderr
-            if mode=='ok': assert calls[0]=='x'
+            if mode in ('ok','edf_prefix'): assert calls[0]=='x'
             if mode=='fifo': assert calls==texts
             if mode=='prefix': assert calls[:2]==[texts[0],texts[2]]
-            assert all(x['content']=='ä"\n' and x['complete']==(mode!='limit') for x in rows[5:-1])
+            assert all(x['content']=='ä"\n' and x['complete']==(mode!='limit') for x in rows[6:-1])
             assert rows[-1]['event']=='measured'
             if mode in ('ok','prefix'): assert rows[-2]['next_reuse_pct']==0
     server.shutdown()
-print("12 batch and HTTP mock scenarios OK (no model)")
+print("13 batch and HTTP mock scenarios OK (no model)")

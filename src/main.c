@@ -15,7 +15,7 @@ static int read_number(const char *s, uint32_t *target) {
 }
 
 int main(int argc, char **argv) {
-    k8_input in = {7168,4797,640,768,3584,512};
+    k8_input in = {7168,4797,640,768,3583,512};
     uint32_t *fields[] = {&in.available,&in.weights,&in.scratch,&in.margin,
                           &in.prompt_tokens,&in.output_tokens};
     if (argc != 1 && argc != 7) {

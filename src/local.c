@@ -27,7 +27,7 @@ static long port;
 static CURL *http;
 static struct curl_slist *headers;
 static int ids[K8_MAX][MAXTOK];
-static const char *policies[]={"fifo","prefix","optimal","robust"};
+static const char *policies[]={"fifo","prefix","optimal","robust","edf_prefix"};
 
 static void fail(const char *msg) {
     fprintf(stderr,"Kern8: %s\n",msg);
@@ -156,7 +156,7 @@ static void prepare(k8_batch *b,cJSON *cfg) {
     }
 }
 static void compare(const k8_batch *b) {
-    for (int p=0;p<=K8_ROBUST;p++) {
+    for (int p=0;p<=K8_EDF_PREFIX;p++) {
         k8_result_queue r;
         if (k8_schedule(b,0,K8_COLD,0,p,&r)) fail("invalid batch");
         printf("{\"event\":\"estimate\",\"policy\":\"%s\",\"context\":%u,\"prefill\":%u,"
@@ -224,8 +224,8 @@ static void run(k8_batch *b,int p) {
 }
 int main(int argc,char **argv) {
     int policy=-1;
-    if (argc!=4) fail("k8local check|fifo|prefix|optimal|robust PORT batch.json");
-    for (int i=0;i<=K8_ROBUST;i++) if (!strcmp(argv[1],policies[i])) policy=i;
+    if (argc!=4) fail("k8local check|fifo|prefix|optimal|robust|edf_prefix PORT batch.json");
+    for (int i=0;i<=K8_EDF_PREFIX;i++) if (!strcmp(argv[1],policies[i])) policy=i;
     if (policy<0 && strcmp(argv[1],"check")) fail("unknown policy");
     char *end=NULL;
     port=strtol(argv[2],&end,10);

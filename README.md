@@ -12,7 +12,7 @@ Der [Architekturentwurf (HTML)](docs/Kern8-Architektur.html) ist ein historische
 - **k8probe** sucht den CUDA-Treiber zur Laufzeit, liest freien und gesamten Speicher auf dem Gerät aus und bewertet zwei Qwen3-Beispielprofile. Vor dem Modellstart ausführen. Die 640 MiB für Zwischenspeicher und 768 MiB Reserve sind Annahmen. Windows-DXGI-Budget, Fragmentierung, andere Prozesse und tatsächliche Tensorbelegung können davon abweichen. Kein automatischer Modellstart.
 - **k8demo** zeigt ein reproduzierbares Rechenbeispiel. Das Argument 0 bis 100 verändert die unterstellte Wiederverwendung. Keine Treiber oder Modelle erforderlich.
 - **kern8.dll / libkern8.so** exportieren die Funktionen k8_plan und k8_schedule. Die Header in include sind verbindlich für diese Version. Der ältere Entwurf unter design ist eine Zukunftsskizze.
-- **k8local** ist ein C17-Client für einen lokalen llama-server. Er vergleicht vier Pläne, lässt optional das Modell antworten und plant die restlichen Aufträge nach jedem Ergebnis neu. Er lädt keine Modelle aus dem Internet. Der Server stellt die Inferenz in C++ und CUDA bereit.
+- **k8local** ist ein C17-Client für einen lokalen llama-server. Er vergleicht fünf Pläne, lässt optional das Modell antworten und plant die restlichen Aufträge nach jedem Ergebnis neu. Er lädt keine Modelle aus dem Internet. Der Server stellt die Inferenz in C++ und CUDA bereit.
 
 Alle Laufzeitkomponenten des eigenen Projekts sind C17. Für HTTP und JSON verwendet der optionale Client libcurl und cJSON. Python ist nur für zusätzliche Tests und die optionale Messautomatisierung nötig. Die separate Browserdemo nutzt JavaScript.
 
@@ -80,13 +80,14 @@ Jeder Job hat einen prompt, eine maximale Ausgabe output in Tokens, eine Frist d
 
 | Argument | Entscheidung |
 |---|---|
-| check | Vier Schätzungen ohne Generierung |
+| check | Fünf Schätzungen ohne Generierung |
 | fifo | Eingangsfolge |
 | prefix | Größter unmittelbar nutzbarer gemeinsamer Anfang, bei Gleichstand Eingangsfolge |
+| edf_prefix | Früheste Frist zuerst, bei gleicher Frist größter nutzbarer Tokenanfang, dann Eingangsfolge. Aufträge ohne Frist zuletzt. |
 | optimal | Maximale gewichtete Fristpunkte im gewählten Zeitmodell, dann Anzahl pünktlicher Aufträge, kürzeste Gesamtdauer, kleinste gewichtete Summe der Fertigstellungszeiten |
 | robust | Zuerst gewichtete Punkte und Anzahl pünktlicher Aufträge bei null Wiederverwendung, danach dieselben Kriterien wie optimal |
 
-Die beiden letzten Modi bewerten alle Reihenfolgen mit den angegebenen Raten und dem vollen Antwortbudget. Bei neun Aufträgen sind das anfänglich 362.880 Varianten. Dieses Optimum gilt nur innerhalb der Modellannahmen. Schwankende Raten, tatsächliche Antwortlängen, Ladezeiten, Fremdlast und Aufwand des Planers beeinflussen den realen Verlauf. Die vorsichtigere Strategie kann bei funktionierendem Cache weniger Fristpunkte erzielen.
+Die beiden letzten Modi optimieren über alle Reihenfolgen mit den angegebenen Raten und dem vollen Antwortbudget. Ab sechs offenen Aufträgen kann die Suche nachweislich dominierte Teilfolgen überspringen (bis zu 144 KiB temporärer Heap, vollständige Suche bei Speichermangel). permutations zählt alle abgedeckten Varianten einschließlich übersprungener Teilbäume. Bei neun Aufträgen sind das anfänglich 362.880 Varianten. Dieses Optimum gilt nur innerhalb der Modellannahmen. Schwankende Raten, tatsächliche Antwortlängen, Ladezeiten, Fremdlast und Aufwand des Planers beeinflussen den realen Verlauf. Die vorsichtigere Strategie kann bei funktionierendem Cache weniger Fristpunkte erzielen.
 
 ### Ereignisse und Grenzen
 
@@ -97,19 +98,19 @@ Die beiden letzten Modi bewerten alle Reihenfolgen mit den angegebenen Raten und
 
 ## Den Vorteil wirklich messen
 
-Das optionale Python-3-Skript startet pro Strategie jeweils einen neuen lokalen Server mit genau einem Slot auf einem freien Loopback-Port. Es beendet nur selbst erzeugte Prozesse. Es nutzt lokale, vom Anwender gewählte Programme und ein lokales Modell. Kein anderer Modellserver sollte dieselbe GPU belegen. Vier Runden bedeuten 16 Modellstarts mit wechselnder Reihenfolge.
+Das optionale Python-3-Skript startet pro Strategie jeweils einen neuen lokalen Server mit genau einem Slot auf einem freien Loopback-Port. Es beendet nur selbst erzeugte Prozesse. Es nutzt lokale, vom Anwender gewählte Programme und ein lokales Modell. Kein anderer Modellserver sollte dieselbe GPU belegen. Fünf Runden bedeuten 25 Modellstarts mit wechselnder Reihenfolge.
 
 ```sh
-python3 scripts/benchmark.py /pfad/llama-server /pfad/Qwen3-4B-Q4_K_M.gguf --rounds 4 > messung.csv
+python3 scripts/benchmark.py /pfad/llama-server /pfad/Qwen3-4B-Q4_K_M.gguf --rounds 5 > messung.csv
 ```
 
 ```bat
-py -3 scripts\benchmark.py C:\LLM\llama-server.exe C:\LLM\Qwen3-4B-Q4_K_M.gguf --rounds 4 > messung.csv
+py -3 scripts\benchmark.py C:\LLM\llama-server.exe C:\LLM\Qwen3-4B-Q4_K_M.gguf --rounds 5 > messung.csv
 ```
 
 Der Test misst ab Serverbereitschaft. client_wall_ms enthält die Vorbereitung, service_ms beginnt nach dem Planvergleich. Die Spalten correct und correct_on_time prüfen exakte Sollwerte nach Entfernen äußerer Leerzeichen und eines leeren think-Blocks. Modellantworten mit Begründung werden bei diesen Kurzaufgaben absichtlich nicht akzeptiert. correct_points gewichtet nur pünktliche, vollständige und exakt richtige Antworten. Die CSV enthält keine Antworttexte. Für fachliche Freitexte ist ein eigener Qualitätstest nötig.
 
-Primär die Anzahl korrekter Antworten innerhalb der Frist und die gewichteten Punkte vergleichen. Zusätzlich Clientdauer, prompt_n, generierte Tokens und Ausreißer betrachten. Dieselbe Modellrevision, denselben Serverbuild, Treiber und Hintergrundlast dokumentieren. Eine zweite Serie mit voneinander unabhängigen Eingaben als Negativkontrolle ausführen. Gegen die stärkere der beiden Referenzen vergleichen. Wenn nur FIFO geschlagen wird und der Cache-Ansatz gleich gut ist, rechtfertigt dieser Test keine neue Engine.
+Primär die Anzahl korrekter Antworten innerhalb der Frist und die gewichteten Punkte vergleichen. Zusätzlich Clientdauer, prompt_n, generierte Tokens und Ausreißer betrachten. Dieselbe Modellrevision, denselben Serverbuild, Treiber und Hintergrundlast dokumentieren. Eine zweite Serie mit voneinander unabhängigen Eingaben als Negativkontrolle ausführen. Gegen die stärkere der drei Referenzen vergleichen. Wenn nur FIFO geschlagen wird und der Cache-Ansatz gleich gut ist, rechtfertigt dieser Test keine neue Engine.
 
 ## Teststand
 

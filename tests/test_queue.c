@@ -12,6 +12,15 @@ int main(void) {
     CHECK(!k8_schedule(&q,7,2,10,K8_OPT,&r) && !r.count);
     CHECK(k8_schedule(&q,0,0,0,K8_OPT,&r)==-1);
     CHECK(k8_schedule(&q,8,0,0,K8_OPT,&r)==-1);
+    CHECK(!k8_schedule(&q,0,K8_COLD,0,K8_EDF_PREFIX,&r) && r.order[0]==2 && r.permutations==1);
+    CHECK(!k8_schedule(&q,1,0,0,K8_EDF_PREFIX,&r) && r.order[0]==2);
+    q.job[2].due_ms=15;
+    CHECK(!k8_schedule(&q,1,0,0,K8_EDF_PREFIX,&r) && r.order[0]==1);
+    q.job[0].due_ms=0;
+    q.job[1].due_ms=UINT32_MAX;
+    CHECK(!k8_schedule(&q,0,K8_COLD,0,K8_EDF_PREFIX,&r) && r.order[1]==1 && r.order[2]==0);
+    q.job[0].due_ms=q.job[1].due_ms=15;
+    q.job[2].due_ms=2;
     q.job[1].output=12;
     CHECK(k8_schedule(&q,0,K8_COLD,0,K8_OPT,&r)==2);
     q.job[1]=q.job[0];
