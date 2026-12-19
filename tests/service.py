@@ -2,6 +2,8 @@
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import subprocess
+import os
 from pathlib import Path
 import sys
 import threading
@@ -109,6 +111,21 @@ def run(port, real=False, workers=1):
         item = wait(submit("Once upon a time", 10000))
         assert item["state"]=="done" and item["generated"] > 0 and item["ttft_ms"] >= 0, item
         print("HTTP, streaming, native worker OK", item["generated"], "tokens", item["stop"])
+        requests = [
+            {"id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}},
+            {"method":"notifications/initialized"},
+            {"id":2,"method":"tools/call","params":{"name":"kern8_submit","arguments":{"prompt":"hello","max_tokens":12}}},
+            {"id":3,"method":"tools/call","params":{"name":"kern8_status"}},
+        ]
+        lines = "".join(json.dumps(dict(jsonrpc="2.0",**r))+chr(10) for r in requests)
+        res = subprocess.run([sys.executable,"-m","kern8.mcp","--port",str(server.server_port)],
+                             input=lines, text=True, capture_output=True, check=True, timeout=15,
+                             env=dict(os.environ,KERN8_TOKEN=KEY),cwd=Path(__file__).resolve().parents[1])
+        replies = [json.loads(v)["result"] for v in res.stdout.splitlines()]
+        task = json.loads(replies[1]["content"][0]["text"])["id"]
+        assert wait("jobs/"+task)["state"]=="done"
+        assert json.loads(replies[2]["content"][0]["text"])["slots"]
+        print("MCP subprocess to HTTP to native engine OK")
         if real:
             return
         assert item["content"] == "Grüße 🌍" and item["on_time"]

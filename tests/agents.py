@@ -1,0 +1,49 @@
+from pathlib import Path
+import json
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+
+from kern8.agents import History, evidence, verify_evidence
+from kern8.mcp import Adapter
+
+
+class Fake:
+    def __init__(self):
+        self.items = []
+        self.cancelled = []
+
+    def request(self, method, path, body=None):
+        if method=="POST":
+            self.items.append(body)
+            return dict(id="k8-"+str(len(self.items)).zfill(24))
+        if path=="status":
+            return {"slots":[]}
+        index = int(path[-1])
+        if method=="DELETE":
+            self.cancelled.append(index)
+            return {}
+        line = 2 if index==2 else 1
+        return dict(state="done",complete=True,content=json.dumps(dict(line=line,quote="ERROR 42")))
+
+
+h = History().append("system", "Check the log")
+a,b = h.fork("a"), h.fork("b")
+assert a.parent is b.parent and len(h.messages())==1
+assert verify_evidence('{"line":true,"quote":"ok"}',["ok"]) is None
+assert verify_evidence('{"line":1,"quote":"OK"}',["ok"]) is None
+fake = Fake()
+assert evidence(fake,"OK\nERROR 42","error?",attempts=4,parallel=True)["attempt"]==2
+assert fake.cancelled==[3,4]
+fake = Fake()
+assert evidence(fake,"OK\nERROR 42","error?",attempts=4)["submitted"]==2
+assert not evidence(Fake(),"OK","error?",attempts=1)["verified"]
+adapter = Adapter(Fake())
+def request(method, **params):
+    return adapter.handle(dict(jsonrpc="2.0",method=method,params=params,id=1))
+assert "error" in request("tools/list")
+assert "result" in request("initialize",protocolVersion="2025-11-25")
+assert adapter.handle(dict(jsonrpc="2.0",method="notifications/initialized")) is None
+assert len(request("tools/list")["result"]["tools"])==4
+assert "error" in request("tools/call",name="kern8_get",arguments={"id":"../status"})
+assert "error" in request("tools/call",name="shell")
+print("history, checked evidence, branch cancellation and MCP lifecycle OK")
