@@ -1,0 +1,94 @@
+name: Native inference
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pinned model and native reference library
+        run: |
+          curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
+          echo '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b  tiny.gguf' | sha256sum -c -
+          python3 tests/inspect_fixture.py tiny.gguf
+          curl -fsSL --retry 4 https://github.com/ggml-org/llama.cpp/releases/download/b13491/llama-b13491-bin-ubuntu-x64.tar.gz -o server.tgz
+          echo '1dc044a1c54cde18bfbaa2aae2fbcdaf297e892d8d9dba6f9a277a778f07e42d  server.tgz' | sha256sum -c -
+          mkdir -p engine sdk
+          tar -xzf server.tgz --strip-components=1 -C engine
+          for h in include/llama.h ggml/include/{ggml,ggml-alloc,ggml-backend,ggml-cpu,ggml-opt,gguf}.h; do
+            curl -fsSL --retry 4 "https://raw.githubusercontent.com/ggml-org/llama.cpp/e06355a3670313e2aa44143c7d25911e32c04f90/$h" -o "sdk/${h##*/}"
+          done
+          LD_LIBRARY_PATH="$PWD/engine" engine/llama-cli --version
+      - name: Direct GGUF decoding without a server
+        run: |
+          export LD_LIBRARY_PATH="$PWD/engine"
+          export K8_BACKENDS="$PWD/engine"
+          make k8native libk8native.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
+          ./k8native tiny.gguf --tokens 20 --ids 'Once upon a time' 'Once upon a time' 'Once upon a train'
+          ./k8native tiny.gguf --tokens 20 --ids --draft 4 'Once upon a time' 'Once upon a time' 'Once upon a train'
+          ./k8native tiny.gguf --tokens 16 --chatml 'Hello'
+          make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
+          size k8lite
+          for bin in k8lite k8native; do
+            ./$bin tiny.gguf --tokens 20 --ids --draft 4 'Once upon a time' 'Once upon a time' 'Once upon a train' 'Once upon a time Once upon a time' 'Hello' 'Ein Bär'
+          done
+          for fmt in full q8 q4; do
+            ./k8lite tiny.gguf --tokens 20 --kv "$fmt" 'Once upon a time'
+          done
+          cc -O2 -Wall -Wextra -Werror -std=c17 -Iinclude -Inative tests/test_decoder.c -L. -lk8lite -o test_decoder
+          LD_LIBRARY_PATH="$PWD:$LD_LIBRARY_PATH" ./test_decoder tiny.gguf
+          python3 tests/decoder.py k8lite k8native
+          cc -std=c17 -O1 -g -DK8_SCALAR -fsanitize=address,undefined -no-pie -Iinclude native/{core,lite,cli,math,spm,gguf}.c -lm -o instrumented
+          UBSAN_OPTIONS=halt_on_error=1 python3 tests/decoder.py instrumented
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kern8-Linux-x64
+          path: |
+            k8lite
+            libk8lite.so
+            k8native
+            libk8native.so
+            include/k8_engine.h
+            docs/NATIVE.md
+  windows-lite:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%a in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%a"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          call build-lite.cmd || exit /b 1
+      - shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
+          if ((Get-FileHash tiny.gguf).Hash -ne '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b') { throw 'model digest' }
+          python tests/decoder.py k8lite.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kern8-Lite-Windows-x64
+          path: |
+            k8lite.exe
+            k8lite.dll
+            include/k8_engine.h
+            docs/NATIVE.md
+  cuda-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          curl -fsSL --retry 3 https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb -o keyring.deb
+          sudo dpkg -i keyring.deb
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cuda-nvcc-12-8 cuda-cudart-dev-12-8
+          make k8lite-cuda NVCC=/usr/local/cuda-12.8/bin/nvcc

@@ -21,3 +21,10 @@ __pycache__/
 *.log
 dist/
 .venv/
+
+/k8native
+/k8lite
+/sdk/
+/engine/
+/k8lite-cuda
+*.cuda.o

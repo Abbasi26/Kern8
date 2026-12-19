@@ -1,0 +1,50 @@
+#ifndef K8_LITE_H
+#define K8_LITE_H
+#include "internal.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    const unsigned char *p;
+    uint32_t cols,rows,type;
+    uint64_t stride;
+    void *device;
+} matrix;
+typedef struct { matrix q,k,v,o,an,gate,up,down,fn; } layer;
+typedef struct { const char *s; unsigned len; float score; } piece;
+typedef struct {
+    const unsigned char *mapping;
+    size_t size;
+    unsigned dim,ff,heads,kv,depth,width,kv_dim,bos,eos,vocab;
+    float eps,base;
+    piece *words;
+    unsigned *table,mask;
+    int32_t bytes[256];
+    matrix embedding,output,norm;
+    layer *blocks;
+    unsigned char *keys,*values;
+    size_t row;
+    float *work;
+    void *gpu;
+} lite;
+int lite_read(lite *m,const char *path);
+void lite_release(lite *m);
+void lite_matvec(const matrix *w,const float *x,float *y);
+void lite_expand(const matrix *w,unsigned row,float *out);
+void lite_pack(unsigned char *dst,const float *src,unsigned n,unsigned fmt);
+void lite_unpack(float *dst,const unsigned char *src,unsigned n,unsigned fmt);
+int lite_vocab(lite *m);
+#ifdef K8_CUDA
+#ifdef __cplusplus
+extern "C" {
+#endif
+void *k8_gpu_new(unsigned max_dim);
+int k8_gpu_upload(void *g,matrix *m);
+int k8_gpu_mul(void *g,const matrix *m,const float *x,float *y);
+void k8_gpu_free(void *g);
+#ifdef __cplusplus
+}
+#endif
+#endif
+#endif

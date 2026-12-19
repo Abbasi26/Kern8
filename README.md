@@ -1,6 +1,16 @@
-# Kern8 0.4 · Ein lokales Sprachmodell für mehrere Anwendungen
+# Kern8 · Lokale LLM-Inferenz in C17
 
 [![Tests](https://github.com/Abbasi26/Kern8/actions/workflows/test.yml/badge.svg)](https://github.com/Abbasi26/Kern8/actions/workflows/test.yml)
+
+## Direkt ohne Modellserver
+
+**[Anleitung, Pakete und Messungen](docs/NATIVE.md)** · [Builds für Windows und Linux](https://github.com/Abbasi26/Kern8/actions/workflows/native.yml?query=branch%3Amain+is%3Asuccess)
+
+- **k8lite** führt klassische dichte LLaMA-Modelle mit SentencePiece in eigenem C17-Code aus. Die Windows-EXE braucht nur eine kompatible GGUF-Datei. Unter Linux genügt `make k8lite`.
+- **k8native** bindet llama.cpp direkt ein und deckt weitere GGUF-Varianten ab. Beide Varianten bieten eine [C-Schnittstelle](include/k8_engine.h), Streaming, Präfixwiederverwendung und ein wählbares KV-Budget.
+- **Kern8 Live 0.4** bietet die Oberfläche, Warteschlange für mehrere lokale Anwendungen und MCP über einen separaten Modellserver.
+
+## Kern8 Live
 
 Kern8 nimmt interaktive Fragen und Hintergrundaufträge gleichzeitig an. Der C17-Kern plant die nächsten Aufrufe, verarbeitet den Tokenstream von llama.cpp und korrigiert seine Laufzeitschätzung nach jeder Antwort. Eine lokale Weboberfläche, ein Kommandozeilenprogramm, eine HTTP-API und ein MCP-Adapter nutzen dieselbe Warteschlange.
 
