@@ -226,10 +226,13 @@ int lite_read(lite *m,const char *path) {
         if (!w || w->rows || u32(&r)!=(rows==1 ? 1u : 2u) ||
             u64(&r)!=cols || (rows!=1 && u64(&r)!=rows)) return 0;
         unsigned type=u32(&r);
-        if (type!=0 && type!=1 && type!=2 && type!=8) return 0;
+        int kblock=type==K8_Q4_K || type==K8_Q6_K;
+        if (!kblock && type!=0 && type!=1 && type!=2 && type!=8) return 0;
+        if (kblock && cols%256) return 0;
         if ((type>=2 && cols%32) || (rows==1 && type)) return 0;
         w->type=type;w->rows=rows;w->cols=cols;
-        w->stride=type==0 ? cols*4 : type==1 ? cols*2 : cols/32*(type==8?34:18);
+        if (kblock) w->stride=cols/256*(type==K8_Q4_K?K8_K4_BYTES:K8_K6_BYTES);
+        else w->stride=type==0 ? cols*4 : type==1 ? cols*2 : cols/32*(type==8?34:18);
         entries[i].w=w;entries[i].off=u64(&r);
     }
     if (!m->embedding.rows || !m->norm.rows || (!m->output.rows && tensors!=9*m->depth+2) ||

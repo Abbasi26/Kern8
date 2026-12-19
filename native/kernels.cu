@@ -17,7 +17,17 @@ __global__ static void project(const unsigned char *weights,unsigned cols,unsign
         float a;
         if (type==0) a=((const float *)row)[j];
         else if (type==1) a=__half2float(((const __half *)row)[j]);
-        else {
+        else if (type==K8_Q4_K) {
+            const unsigned char *p=row+(j/256)*K8_K4_BYTES;
+            unsigned g=(j%256)/32;
+            float scale=__half2float(*(const __half *)p)*k4_param(p,g,0);
+            float offset=__half2float(*(const __half *)(p+2))*k4_param(p,g,1);
+            a=scale*k4_code(p,j%256)-offset;
+        } else if (type==K8_Q6_K) {
+            const unsigned char *p=row+(j/256)*K8_K6_BYTES;
+            float d=__half2float(*(const __half *)(p+208));
+            a=d*(signed char)p[192+(j%256)/16]*k6_code(p,j%256);
+        } else {
             const unsigned char *p=row+(j/32)*(type==8?34:18);
             float scale=__half2float(*(const __half *)p);
             int k;
