@@ -6,6 +6,7 @@
 #include "k8_queue.h"
 #include <curl/curl.h>
 #include <cJSON.h>
+#include "json_text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,7 +49,7 @@ static uint32_t number(cJSON *v,unsigned lo,unsigned hi) {
     return (uint32_t)d;
 }
 static cJSON *parse(const char *buf) {
-    if (strstr(buf,"\\u0000")) fail("embedded null not supported");
+    if (k8_json_has_nul(buf)) fail("embedded null not supported");
     cJSON *v=cJSON_ParseWithOpts(buf,NULL,1);
     if (!v) fail("invalid JSON");
     return v;

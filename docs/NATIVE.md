@@ -2,6 +2,21 @@
 
 Im [grünen Lauf auf main](https://github.com/Abbasi26/Kern8/actions/workflows/native.yml?query=branch%3Amain+is%3Asuccess) unter Artifacts **Kern8-Lite-Windows-x64** oder **Kern8-Linux-x64** herunterladen. GitHub verlangt dafür eine Anmeldung und begrenzt die Verfügbarkeit. Die Pakete enthalten keine Gewichte. Nur vertrauenswürdige Modelle und Bibliotheken laden.
 
+## Selbsttest im entpackten Paket
+
+Windows PowerShell 5.1 oder neuer und Linux verwenden dieselben erwarteten Token-IDs für CPU-Inferenz. Für einen einmaligen Test lädt der folgende Befehl eine kleine Modelldatei von Hugging Face in einen temporären Pfad, prüft SHA-256 und entfernt die Datei anschließend. Der normale Programmstart bleibt offline.
+
+~~~powershell
+.\Test-Kern8Lite.ps1 -Download
+~~~
+
+~~~sh
+chmod +x k8lite
+sh test-kern8lite.sh --download
+~~~
+
+Mit einer lokalen Kopie von stories260K.gguf stattdessen `.\Test-Kern8Lite.ps1 -Model .\tiny.gguf` beziehungsweise `sh test-kern8lite.sh ./tiny.gguf` aufrufen. Bei Erfolg erscheint `Kern8 Lite OK`. Die Tests prüfen volle Präzision, Q8, Q4, wiederholte Eingaben und eine längere Eingabe mit und ohne Entwürfe. Sie prüfen nur die CPU mit dem angegebenen Testmodell.
+
 ## Schneller Funktionstest unter Windows x64
 
 PowerShell im entpackten Ordner öffnen. Das kleine englische Testmodell eignet sich für Funktionsprüfungen. Für einen Chatassistenten ist es zu klein.
@@ -30,10 +45,12 @@ Nach dem Entpacken des GitHub-Artefakts bei Bedarf `chmod +x k8lite k8native` au
 | Merkmal | k8lite | k8native |
 |---|---|---|
 | Laufzeit | Eigener C17-Decoder, ein CPU-Thread, AVX2 für F32 bei GCC/x86-64 mit Fallback | Direkt gelinktes libllama, getestet mit [b13491](https://github.com/ggml-org/llama.cpp/releases/tag/b13491) unter Linux |
-| Modell | GGUF v3, klassische dichte LLaMA mit standardmäßiger RoPE, RMSNorm, GQA und SwiGLU, SentencePiece mit BOS und Byte-Fallback | Decoder mit gleich breiten K/V-Köpfen und regulärem KV-Cache, ohne rekurrente oder hybride Netze |
+| Modell | GGUF v3, klassische dichte LLaMA mit standardmäßiger RoPE, RMSNorm, GQA und SwiGLU, SentencePiece mit Byte-Fallback | Decoder mit gleich breiten K/V-Köpfen und regulärem KV-Cache, ohne rekurrente oder hybride Netze |
 | Matrizen | F32, F16, Q8_0, Q4_0, Normgewichte F32 | Vom jeweiligen llama.cpp-Build unterstützt |
 | Eingabe | Rohe Textfortsetzung | Rohtext, einzelne Nutzernachricht mit Modellvorlage über --chat oder explizit --chatml |
 | GPU | Optionaler eigener CUDA-Build | Passendes GPU-Backend von llama.cpp erforderlich |
+
+Lite wertet die booleschen GGUF-Schalter `tokenizer.ggml.add_bos_token`, `add_eos_token` und `add_space_prefix` aus. Fehlen sie, gelten BOS an, EOS aus und ein zusätzliches führendes Leerzeichen. Widersprüchliche oder falsch typisierte Schalter und aktiviertes `remove_extra_whitespaces` führen zu Modellfehler 2. Die C-Schnittstelle erwartet UTF-8 für Pfade und Texte. Die Windows-EXE wandelt Unicode-Argumente direkt in UTF-8 um. Umgeleitete Eingaben als UTF-8 übergeben.
 
 Q4_K_M und Qwen sind kein Einsatzgebiet für Lite. Dafür zuerst k8native mit passender llama.cpp-Version oder [Live](LIVE.md) prüfen. Lite implementiert einen begrenzten Satz an Metadaten und Tokenizer-Regeln. Bei neuen Modellen Token und Ausgabe gegen eine Referenz prüfen. Während des Betriebs die gemappte Datei unverändert lassen.
 
@@ -53,7 +70,7 @@ make k8native libk8native.so
 - Greedy-Decoding. Bei einem gemeinsamen Präfix bleiben die passenden KV-Zeilen erhalten. Das letzte Prompttoken wird für die Vorhersage erneut ausgewertet. --ctx ist auf den Trainingskontext und 131072 begrenzt. Eingabe und Ausgabelimit zusammen müssen kleiner sein.
 - --kv full ist der Normalfall ohne Budget, F32 bei Lite und F16 bei libllama. --kv-mib N wählt mit --kv auto die höchste passende Präzision aus full, q8 und q4. Ein festes Format erzwingt diese Wahl oder gibt Fehler 6 zurück. Quantisierte Zeilen benötigen 32er-Blöcke. Der Betrag umfasst nur KV-Nutzdaten, bei libllama eine Schätzung mit Padding. Modell, Arbeitsbereiche und tatsächliche GPU-Belegung kommen hinzu. Bei Qualitätseinbußen zuerst den Kontext verkleinern.
 - --draft 1 bis 8 sucht lokale Wiederholungen und verifiziert Vorschläge per Modell. Drei Fehlschläge hintereinander stoppen die Suche. Lite wertet die Gruppe seriell aus. Bei libllama können Batch-Rundungen Entscheidungen beeinflussen. --tune vergleicht auf dem ersten Prompt nach einem Warmlauf je zwei Versuche mit und ohne vier Vorschläge für höchstens 32 Tokens. Nur bei identischen IDs und über 5 Prozent Zeitgewinn bleibt die Vorschau aktiv. Standard ist aus.
-- [C-API](../include/k8_engine.h) und [Beispiel](../tests/test_decoder.c). Größe der Konfiguration und Statistik setzen. Callbacks dürfen die Instanz nicht erneut aufrufen. UTF-8 kann über mehrere Stücke verteilt sein. Abbruch über Callback verwirft den Kontext. Fehlercodes 1 bis 6 stehen für Parameter, Modell, Kontext, Backend, Abbruch und KV-Budget. Beide Bibliotheken exportieren dieselben Symbole, daher pro Anwendung eine auswählen.
+- [C-API](../include/k8_engine.h) und [Beispiel](../tests/test_decoder.c). Größe der Konfiguration und Statistik setzen. Callbacks dürfen die Instanz nicht erneut aufrufen. UTF-8 kann über mehrere Stücke verteilt sein. Abbruch über Callback verwirft den Kontext. Bei der Promptverarbeitung prüft Lite nach jedem Token auf Abbruch. Die libllama-Anbindung arbeitet in Gruppen von bis zu 256 Tokens. Fehlercodes 1 bis 6 stehen für Parameter, Modell, Kontext, Backend, Abbruch und KV-Budget. Beide Bibliotheken exportieren dieselben Symbole, daher pro Anwendung eine auswählen.
 
 ## Experimentelle GPU-Ausführung
 
@@ -71,7 +88,7 @@ Lite meldet die tatsächlich aktive Variante in `kv_policy`.
 
 - **q4-window** ist die Lite-Einstellung für `--kv q4`. Die ersten acht und die jüngsten 32 Positionen bleiben in F32. Ab Position 41 wandert pro Schritt eine ältere Zeile ins Archiv. Je 16 Werte belegen dort acht Datenbytes und zwei F16-Werte für Minimum und Schrittweite. Acht zusätzliche Zeilen erlauben das Zurücknehmen von Entwürfen. Ist ein benötigter Präfix aus dem Ring gefallen, berechnet der Decoder die Eingabe erneut.
 - **q4-raw** ist über `--kv q4-raw` verfügbar. Dieser frühere Modus komprimiert jede Zeile sofort mit einer symmetrischen Skala pro 32 Werten. Die automatische Auswahl verwendet ihn wegen der größeren Abweichung nicht.
-- Ohne Speichergrenze bleibt full voreingestellt. Bei knappen Budgets prüft die automatische Auswahl full, Q8 und dann den gesamten hybriden Q4-Cache einschließlich Reserve. Passt keine Variante, bricht der Start mit Code 6 ab. Bei kurzen Kontexten kann Q8 weniger Speicher als der hybride Modus brauchen.
+- Ohne Speichergrenze bleibt full voreingestellt. Bei knappen Budgets prüft die automatische Auswahl full, Q8 und dann den gesamten hybriden Q4-Cache einschließlich Reserve. Passt keine Variante, bricht der Start mit Code 6 ab. Bis einschließlich 518 reservierte Positionen ist Q8 kleiner als der hybride Modus. Ab 519 Positionen spart Q4 gegenüber Q8 Speicher. Die Auswahl richtet sich nach der reservierten Kapazität.
 
 Für Kontext C, KV-Breite D und L Schichten reserviert der hybride Cache in Bytes
 `2 × L × D × (4 × min(C,48) + 0,75 × max(C−40,0))`.

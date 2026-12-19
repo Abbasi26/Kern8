@@ -68,7 +68,7 @@ static int tune(k8n_engine *e,const int32_t *ids,unsigned n,unsigned limit) {
     k8n_reset(e);
     return 0;
 }
-int main(int argc,char **argv) {
+static int run_cli(int argc,char **argv) {
     if (argc<2) return usage();
     k8n_config cfg={sizeof(k8n_config),4096,0,0,K8N_AUTO,0,0};
     unsigned limit=64;
@@ -150,3 +150,26 @@ int main(int argc,char **argv) {
     if (rc) fprintf(stderr,"Kern8 generation failed (%d)\n",rc);
     return stopped ? 130 : rc;
 }
+
+#if defined(_WIN32) && defined(_MSC_VER)
+#include <windows.h>
+int wmain(int argc,wchar_t **args) {
+    char **argv=calloc((size_t)argc+1,sizeof *argv);
+    if (!argv) return K8N_BACKEND;
+    int rc=K8N_INVALID;
+    for (int i=0;i<argc;++i) {
+        int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,args[i],-1,NULL,0,NULL,NULL);
+        if (!n) goto done;
+        argv[i]=malloc((size_t)n);
+        if (!argv[i] || !WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,args[i],-1,argv[i],n,NULL,NULL))
+            goto done;
+    }
+    rc=run_cli(argc,argv);
+done:
+    for (int i=0;i<argc;++i) free(argv[i]);
+    free(argv);
+    return rc;
+}
+#else
+int main(int argc,char **argv) { return run_cli(argc,argv); }
+#endif

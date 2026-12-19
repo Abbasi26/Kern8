@@ -53,6 +53,7 @@ int k8n_open(const char *model,const k8n_config *cfg,k8n_engine **out) {
     k8n_engine *e=calloc(1,sizeof *e);
     if (!e) return K8N_BACKEND;
     e->cfg=*cfg;
+    e->prefill_chunk=K8N_CHUNK;
     e->info.context=cfg->context;
     int rc=engine_start(e,model);
     if (!rc) {
@@ -118,7 +119,7 @@ int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
     while (pos+1<n) {
         if (poll && poll(user)) {rc=K8N_CANCELLED;goto done;}
         unsigned take=n-pos-1;
-        if (take>K8N_CHUNK) take=K8N_CHUNK;
+        if (take>e->prefill_chunk) take=e->prefill_chunk;
         if (engine_step(e,pos,ids+pos,take,NULL)) {rc=K8N_BACKEND;goto done;}
         pos+=take;
     }

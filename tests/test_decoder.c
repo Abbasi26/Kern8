@@ -29,10 +29,24 @@ static void check_rows(void) {
     for (unsigned i=0;i<32;++i) {x[i]=(int)i-16;raw[i*2]=0;raw[i*2+1]=60;}
     lite_matvec(&w,x,&sum);
     assert(sum==-16);
+    /* All half-precision encodings, including subnormals and both signs. */
+    matrix one={raw,1,1,1,2,NULL};
+    for (unsigned h=0;h<65536;++h) {
+        raw[0]=(unsigned char)h;raw[1]=(unsigned char)(h>>8);
+        lite_expand(&one,0,y);
+        int exp=(h>>10)&31,m=h&1023;
+        if (exp==31) {assert(!isfinite(y[0]));continue;}
+        float expected=exp ? ldexpf((float)(m+1024),exp-25) : ldexpf((float)m,-24);
+        if (h&32768) expected=-expected;
+        assert(y[0]==expected && signbit(y[0])==signbit(expected));
+    }
     k8n_engine e={0};
     e.cfg.kv_mib=1;
     assert(!choose_cache(&e,900000,32,4) && e.info.kv==K8N_Q8);
     assert(choose_cache(&e,2000000,32,4)==K8N_BUDGET);
+}
+static int interrupt_prompt(void *user) {
+    return ++*(int *)user==3;
 }
 static int receive(void *user,int32_t token,const char *s,uint32_t n) {
     (void)s;(void)n;
@@ -50,7 +64,10 @@ int main(int argc,char **argv) {
     assert(!k8n_tokenize(engine,"Once upon a time",0,tokens,128,&n) && n==5);
     k8n_stats st={0};
     st.size=sizeof st;
-    int cancel=1;
+    int cancel=0;
+    assert(k8n_generate(engine,tokens,n,5,receive,interrupt_prompt,&cancel,&st)==K8N_CANCELLED);
+    assert(st.generated==0 && cancel==3);
+    cancel=1;
     assert(k8n_generate(engine,tokens,n,5,receive,NULL,&cancel,&st)==K8N_CANCELLED);
     cancel=0;
     assert(!k8n_generate(engine,tokens,n,1,receive,NULL,&cancel,&st) && !st.reused);

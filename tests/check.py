@@ -82,6 +82,7 @@ with HTTPServer(('127.0.0.1',0),Test) as server,tempfile.TemporaryDirectory() as
         calls.clear()
         requests.clear()
         texts=['A'*70+'ü','B'*50,'A'*70+'ß','x' if mode!='overflow' else 'X'*250]
+        if mode=='fifo': texts[-1]=r'JSON escape \u0000'
         jobs=[dict(prompt=x,output=8,due_ms=600 if x=='x' else 0,weight=5) for x in texts]
         if mode=='lateinvalid': jobs[-1]['weight']=0
         cfg.write_text(json.dumps(dict(jobs=jobs,prefill_tps=100,decode_tps=20,overhead_ms=10,reuse_pct=101 if mode=='invalid' else 100)),encoding='utf-8-sig')

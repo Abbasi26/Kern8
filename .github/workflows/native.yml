@@ -37,6 +37,7 @@ jobs:
           ./k8native tiny.gguf --tokens 16 --chatml 'Hello'
           make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
           size k8lite
+          sh test-kern8lite.sh tiny.gguf
           ./k8lite scale.gguf --tokens 20 --ids "Once upon a time" > lite.ids
           ./k8native scale.gguf --tokens 20 --ids "Once upon a time" > native.ids
           diff -u native.ids lite.ids
@@ -52,6 +53,7 @@ jobs:
           export LD_LIBRARY_PATH="$PWD:$LD_LIBRARY_PATH"
           ./quality scale.gguf
           ./quality tiny.gguf
+          python3 tests/tokenizer.py libk8lite.so tiny.gguf
           python3 tests/decoder.py k8lite k8native
           cc -std=c17 -O1 -g -DK8_SCALAR -fsanitize=address,undefined -no-pie -Iinclude native/{core,lite,cli,math,spm,gguf}.c -lm -o instrumented
           UBSAN_OPTIONS=halt_on_error=1 python3 tests/decoder.py instrumented
@@ -60,6 +62,7 @@ jobs:
           name: Kern8-Linux-x64
           path: |
             k8lite
+            test-kern8lite.sh
             libk8lite.so
             k8native
             libk8native.so
@@ -81,12 +84,17 @@ jobs:
         run: |
           curl.exe -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
           if ((Get-FileHash tiny.gguf).Hash -ne '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b') { throw 'model digest' }
+          python tests/tokenizer.py k8lite.dll tiny.gguf
+          if ($LASTEXITCODE -ne 0) { throw "Tokenizer regression" }
           python tests/decoder.py k8lite.exe
+      - shell: powershell
+        run: ./Test-Kern8Lite.ps1 -Model ./tiny.gguf
       - uses: actions/upload-artifact@v4
         with:
           name: Kern8-Lite-Windows-x64
           path: |
             k8lite.exe
+            Test-Kern8Lite.ps1
             k8lite.dll
             include/k8_engine.h
             docs/NATIVE.md

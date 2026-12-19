@@ -18,6 +18,7 @@ typedef struct {
     size_t size;
     unsigned dim,ff,heads,kv,depth,width,kv_dim,bos,eos,vocab;
     float eps,base;
+    unsigned add_bos,add_space,add_eos;
     piece *words;
     unsigned *table,mask;
     int32_t bytes[256];

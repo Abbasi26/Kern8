@@ -2,6 +2,7 @@
    handles, bounded SSE lines and callback-based cancellation. */
 #include "k8_live.h"
 #include <cJSON.h>
+#include "json_text.h"
 #include <curl/curl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,11 +11,13 @@
 
 #define FIELD cJSON_GetObjectItemCaseSensitive
 #define CAP (4u*1024u*1024u)
+/* Bound each SSE line, emitted text and total wire bytes independently. */
+#define STREAM_CAP (128u*1024u*1024u)
 typedef struct {
     const k8_endpoint *ep;
     k8_emit_fn emit;
     k8_usage *usage;
-    size_t used, total;
+    size_t used, total, emitted;
     unsigned limit;
     int error, final;
     char data[CAP+1];
@@ -33,7 +36,7 @@ static unsigned millis(cJSON *v) {
     return d>0 && d<=86400000 ? (unsigned)(d+0.5) : 0;
 }
 static cJSON *parse(const char *s) {
-    return strstr(s,"\\u0000") ? NULL : cJSON_ParseWithOpts(s,NULL,1);
+    return k8_json_has_nul(s) ? NULL : cJSON_ParseWithOpts(s,NULL,1);
 }
 static int event(transfer *t, cJSON *v) {
     if (!v || FIELD(v,"error") || t->final) return K8_PROTOCOL;
@@ -56,7 +59,10 @@ static int event(transfer *t, cJSON *v) {
         u->decode_ms=millis(FIELD(time,"predicted_ms"));
         t->final=1;
     }
-    if (*part && t->emit(t->ep->user,part,strlen(part))) return K8_CANCELLED;
+    size_t bytes=strlen(part);
+    if (bytes>CAP-t->emitted) return K8_PROTOCOL;
+    t->emitted+=bytes;
+    if (bytes && t->emit(t->ep->user,part,bytes)) return K8_CANCELLED;
     return K8_OK;
 }
 static int line(transfer *t) {
@@ -75,7 +81,8 @@ static int line(transfer *t) {
 }
 static size_t receive(char *s,size_t size,size_t count,void *arg) {
     transfer *t=arg;
-    if (size && count>(CAP-t->total)/size) {t->error=K8_PROTOCOL; return 0;}
+    size_t budget=t->emit ? STREAM_CAP : CAP;
+    if (size && count>(budget-t->total)/size) {t->error=K8_PROTOCOL; return 0;}
     size_t n=size*count;
     t->total+=n;
     if (memchr(s,0,n)) {t->error=K8_PROTOCOL; return 0;}
@@ -83,7 +90,10 @@ static size_t receive(char *s,size_t size,size_t count,void *arg) {
         memcpy(t->data+t->used,s,n);
         t->used+=n;
     } else for (size_t i=0;i<n;++i) {
-        if (s[i]!='\n') t->data[t->used++]=s[i];
+        if (s[i]!='\n') {
+            if (t->used==CAP) {t->error=K8_PROTOCOL;return 0;}
+            t->data[t->used++]=s[i];
+        }
         else if ((t->error=line(t))!=0) return 0;
     }
     return n;

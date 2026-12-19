@@ -13,7 +13,14 @@
 
 static int map_file(lite *m,const char *file) {
 #ifdef _WIN32
-    HANDLE fd=CreateFileA(file,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,file,-1,NULL,0);
+    if (n<=0) return 0;
+    wchar_t *path=malloc((size_t)n*sizeof *path);
+    if (!path) return 0;
+    HANDLE fd=INVALID_HANDLE_VALUE;
+    if (MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,file,-1,path,n)==n)
+        fd=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+    free(path);
     if (fd==INVALID_HANDLE_VALUE) return 0;
     LARGE_INTEGER size;
     if (!GetFileSizeEx(fd,&size) || size.QuadPart<24) {CloseHandle(fd);return 0;}
@@ -91,6 +98,8 @@ static int skip(reader *r,unsigned type,uint64_t count) {
 }
 static int portrait(lite *m,reader *r,unsigned n,unsigned *alignment) {
     unsigned arch=0,spm=0,train=0,rope=0,got_scores=0,got_words=0;
+    unsigned flags_seen=0;
+    m->add_bos=m->add_space=1;
     m->kv=UINT32_MAX;m->bos=1;m->eos=2;m->base=10000;m->eps=1e-5f;
     const unsigned char *scores=NULL;
     for (unsigned i=0;i<n;++i) {
@@ -100,7 +109,20 @@ static int portrait(lite *m,reader *r,unsigned n,unsigned *alignment) {
         uint64_t num=1;
         int array=t==9;
         if (array) {t=u32(r);num=u64(r);}
-        if (array && (!strcmp(k,"tokenizer.ggml.tokens") || !strcmp(k,"tokenizer.ggml.scores"))) {
+        unsigned flag=!strcmp(k,"tokenizer.ggml.add_bos_token") ? 1u :
+                      !strcmp(k,"tokenizer.ggml.add_space_prefix") ? 2u :
+                      !strcmp(k,"tokenizer.ggml.add_eos_token") ? 4u :
+                      !strcmp(k,"tokenizer.ggml.remove_extra_whitespaces") ? 8u : 0u;
+        if (flag) {
+            if (array || t!=7 || (flags_seen&flag)) return 0;
+            flags_seen|=flag;
+            const unsigned char *vflag=take(r,1);
+            if (!vflag || *vflag>1) return 0;
+            if (flag==1) m->add_bos=*vflag;
+            else if (flag==2) m->add_space=*vflag;
+            else if (flag==4) m->add_eos=*vflag;
+            else if (*vflag) return 0; /* whitespace normalization unsupported */
+        } else if (array && (!strcmp(k,"tokenizer.ggml.tokens") || !strcmp(k,"tokenizer.ggml.scores"))) {
             if (num<3 || num>524288 || (m->vocab && m->vocab!=num)) return 0;
             m->vocab=(unsigned)num;
             if (!strcmp(k,"tokenizer.ggml.tokens")) {

@@ -9,6 +9,7 @@ int engine_start(k8n_engine *e,const char *file) {
     lite *m=calloc(1,sizeof *m);
     if (!m) return K8N_BACKEND;
     e->state=m;
+    e->prefill_chunk=1; /* Lite runs serially. Poll between prompt tokens. */
     int train=lite_read(m,file);
     if (!train || !lite_vocab(m)) return K8N_MODEL;
     if ((unsigned)train<e->info.context) e->info.context=(unsigned)train;
