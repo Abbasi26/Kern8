@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libcjson-dev libcurl4-openssl-dev
@@ -24,7 +24,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: MSVC x64 and local backend
@@ -35,5 +35,34 @@ jobs:
           set "PATH=%VCPKG_ROOT%\installed\x64-windows\bin;%PATH%"
           for /f "usebackq tokens=*" %%a in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%a"
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "VCPKG_ROOT=%VCPKG_INSTALLATION_ROOT%"
+          dir "%VCPKG_ROOT%\installed\x64-windows\include\curl" || exit /b 1
           call build.cmd local || exit /b 1
           python tests\check.py || exit /b 1
+  inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and verify llama-server CPU fixture
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcjson-dev libcurl4-openssl-dev
+          make test_live libk8live.so
+          curl -fsSL --retry 3 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
+          echo "047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b  tiny.gguf" | sha256sum -c -
+          curl -fsSL --retry 3 https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b13491 -o release.json
+          name=llama-b13491-bin-ubuntu-x64.tar.gz
+          digest=$(jq -er --arg n "$name" '.assets[] | select(.name==$n) | .digest | select(startswith("sha256:")) | split(":")[1]' release.json)
+          curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/b13491/$name" -o server.tgz
+          echo "$digest  server.tgz" | sha256sum -c -
+          mkdir -p engine
+          tar -xzf server.tgz --strip-components=1 -C engine
+          export LD_LIBRARY_PATH="$PWD/engine"
+          engine/llama-server -m tiny.gguf --host 127.0.0.1 --port 8890 -c 512 -np 1 -ngl 0 --chat-template chatml > engine.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; tail -50 engine.log' EXIT
+          curl -fsS --retry 6 --retry-connrefused http://127.0.0.1:8890/health
+          ./test_live 8890
