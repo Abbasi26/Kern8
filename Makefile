@@ -30,7 +30,7 @@ integration: k8local libkern8.so libk8live.so test_live
 	python3 tests/service.py
 	python3 tests/agents.py
 clean:
-	rm -f test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
+	rm -f k8native k8lite libk8native.so libk8lite.so test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
 
 LIVE_SRC = src/backend.c src/live.c src/queue.c
 LIVE_HDR = include/k8_live.h include/k8_queue.h
@@ -38,3 +38,13 @@ libk8live.so: $(LIVE_SRC) $(LIVE_HDR)
 	$(CC) $(CPPFLAGS) $(CJSON_FLAGS) $(CFLAGS) -shared -fPIC $(LIVE_SRC) -lcurl $(CJSON_LIBS) -o $@
 test_live: tests/test_live.c $(LIVE_SRC) $(LIVE_HDR)
 	$(CC) $(CPPFLAGS) $(CJSON_FLAGS) $(CFLAGS) tests/test_live.c $(LIVE_SRC) -lcurl $(CJSON_LIBS) -o $@
+
+LLAMA_INC ?= sdk
+LLAMA_LIB ?= engine
+NATIVE_FLAGS = -Iinclude -Inative -isystem $(LLAMA_INC)
+NATIVE_LIBS = -L$(LLAMA_LIB) -lllama -lggml -lggml-base -lm
+NATIVE_HDR = include/k8_engine.h native/internal.h
+k8native: native/cli.c native/core.c native/llama.c $(NATIVE_HDR)
+	$(CC) $(NATIVE_FLAGS) $(CFLAGS) $(filter %.c,$^) $(NATIVE_LIBS) -o $@
+libk8native.so: native/core.c native/llama.c $(NATIVE_HDR)
+	$(CC) $(NATIVE_FLAGS) $(CFLAGS) -fPIC -shared $(filter %.c,$^) $(NATIVE_LIBS) -o $@
