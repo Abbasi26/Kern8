@@ -50,3 +50,9 @@ print(evidence(client, log, "Welche Zeile nennt den Fehler?", attempts=2))
 ~~~
 
 Das Modell liefert eine Zeilennummer und den exakten Zeilentext. Python vergleicht beides mit der Originalquelle. Bei unvollständiger Ausgabe oder ungültiger Fundstelle startet ein weiterer Versuch, bis das Budget ausgeschöpft ist. Mit parallel=True werden bis zu vier Versuche direkt eingereiht. Nach dem ersten gültigen Treffer werden übrige Aufträge zum Abbruch vorgemerkt. Ein bestätigtes Zitat beweist nur die Übereinstimmung mit der Quelle. Die fachliche Relevanz muss separat bewertet werden.
+
+### Zeitlimit für evidence
+
+`timeout` begrenzt die Wartezeit in Sekunden für alle Versuche zusammen. Zulässig sind Werte über null bis 86.400, Standard sind 90 Sekunden. Nach Fristablauf enthält das Ergebnis `verified=False` und `timed_out=True`. Ein späterer Treffer ersetzt es nicht. Der integrierte Client erhält für jeden Aufruf die Restzeit als Obergrenze.
+
+Die Abbruchversuche teilen sich maximal 250 ms zusätzliches Zeitbudget im Hintergrund. Die Rückkehr des Aufrufers wartet höchstens bis zur ursprünglichen Frist. Bereits laufende Generierungen können bis zum Eintreffen des Abbruchs weiterlaufen. Ein blockierter Fremdclient kann seinen Hintergrundthread länger binden. Bei 64 belegten Suchplätzen meldet der Prozess `too_many_searches`. Für den normalen Jobdienst bleibt `due_ms` eine Planungsfrist.

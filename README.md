@@ -4,7 +4,7 @@
 
 ## Direkt ohne Modellserver
 
-**[Anleitung, Pakete und Messungen](docs/NATIVE.md)** · [Builds für Windows und Linux](https://github.com/Abbasi26/Kern8/actions/workflows/native.yml?query=branch%3Amain+is%3Asuccess)
+[Selbsttest im entpackten Paket](docs/NATIVE.md#selbsttest-im-entpackten-paket) · **[Anleitung, Pakete und Messungen](docs/NATIVE.md)** · [Builds für Windows und Linux](https://github.com/Abbasi26/Kern8/actions/workflows/native.yml?query=branch%3Amain+is%3Asuccess)
 
 - **k8lite** führt klassische dichte LLaMA-Modelle mit SentencePiece in eigenem C17-Code aus. Die Windows-EXE braucht nur eine kompatible GGUF-Datei. Unter Linux genügt `make k8lite`.
 - [**Q4-Cache in Lite**](docs/NATIVE.md#q4-in-lite) schützt den Anfang und die jüngsten Tokens vor Quantisierung. Mit `--kv q4` aktivieren. Der bisherige Modus bleibt über `--kv q4-raw` vergleichbar.

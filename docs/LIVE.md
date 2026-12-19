@@ -37,6 +37,10 @@ $job = Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -ContentType '
 Invoke-RestMethod -Uri "$uri/$($job.id)" -Headers $headers
 ~~~
 
+Der Python-Client sendet UTF-8 ohne unnötige ASCII-Escapes. Ausgeschriebene JSON-Sequenzen wie `\u0000` sind als Text erlaubt. Reale Nullzeichen werden abgewiesen.
+
+Der C-Transport begrenzt den eingehenden SSE-Strom vom Modellserver auf 128 MiB einschließlich Metadaten. Eine einzelne Zeile und die Summe der ausgegebenen Textbytes sind jeweils auf 4 MiB begrenzt. Bei Überschreitung gilt der Auftrag als fehlgeschlagen. Vorher zugestellte Fragmente sind dann keine vollständige Antwort. Normale JSON-Antworten des Modellservers bleiben auf 4 MiB begrenzt.
+
 Weitere Felder sind temperature von 0 bis 2 und seed von 0 bis 2147483647. max_tokens reicht von 1 bis 32767, Standard 128. weight reicht von 1 bis 1000, due_ms von 0 bis 86400000. Rollen sind system, user und assistant. Unbekannte Optionen werden abgewiesen. Das ist eine Teilmenge des Chat-Completions-Formats. Die Tokenisierung setzt eine Chatvorlage voraus, die kein nachträgliches BOS benötigt.
 
 Zustände sind preparing, tokenizing, queued, running, done, failed und cancelled. Bei done bezeichnet complete eine nichtleere Ausgabe mit eos oder word. Ein Ausgabelimit liefert stop=limit und complete=false. on_time setzt eine Frist und eine technisch vollständige Antwort voraus. Korrektheit ist separat zu bewerten. ttft_ms reicht bis zum ersten nichtleeren Textstück. prepare_ms enthält Wartezeit vor der Tokenisierung. queue_ms beginnt nach der Vorbereitung.
