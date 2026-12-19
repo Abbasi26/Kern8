@@ -1,5 +1,9 @@
 /* GGUF rows stay in their mapped representation, including during matvec. */
 #include "lite.h"
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(K8_SCALAR)
+#include <emmintrin.h>
+#define K8_SSE2 1
+#endif
 #if defined(__GNUC__) && defined(__x86_64__) && !defined(K8_SCALAR)
 #include <immintrin.h>
 __attribute__((target("avx2")))
@@ -19,8 +23,15 @@ static float dot8(const float *a,const float *b,unsigned n) {
 static float half(const unsigned char *p) {
     unsigned h=p[0]+256u*p[1],exp=(h>>10)&31,m=h&1023;
     if (exp==31) return NAN;
-    float v=exp ? ldexpf((float)(m+1024),(int)exp-25) : (float)m*0x1p-24f;
-    return h&32768 ? -v : v;
+    if (!exp) {
+        float v=(float)m*0x1p-24f;
+        return h&32768 ? -v : v;
+    }
+    /* Exact IEEE binary16 -> binary32 conversion without a libm call. */
+    uint32_t bits=((h&32768u)<<16) | ((exp+112u)<<23) | (m<<13);
+    float v;
+    memcpy(&v,&bits,sizeof v);
+    return v;
 }
 static unsigned scale_bits(float x) {
     if (!isfinite(x) || x>65504) return 31744;
@@ -125,9 +136,22 @@ void lite_archive(unsigned char *p,const float *src,unsigned n) {
 void lite_restore(float *dst,const unsigned char *p,unsigned n) {
     for (unsigned i=0;i<n;i+=16,p+=12) {
         float start=half(p),step=half(p+2);
+#ifdef K8_SSE2
+        /* Read exactly eight packed bytes, including in the last group. */
+        __m128i q=_mm_loadl_epi64((const __m128i *)(p+4));
+        __m128i mask=_mm_set1_epi8(15),zero=_mm_setzero_si128();
+        q=_mm_unpacklo_epi8(_mm_and_si128(q,mask),_mm_and_si128(_mm_srli_epi16(q,4),mask));
+        __m128i a=_mm_unpacklo_epi8(q,zero),b=_mm_unpackhi_epi8(q,zero);
+        __m128 bias=_mm_set1_ps(start),scale=_mm_set1_ps(step);
+        __m128i groups[]={_mm_unpacklo_epi16(a,zero),_mm_unpackhi_epi16(a,zero),
+                          _mm_unpacklo_epi16(b,zero),_mm_unpackhi_epi16(b,zero)};
+        for (unsigned j=0;j<4;++j)
+            _mm_storeu_ps(dst+i+j*4,_mm_add_ps(bias,_mm_mul_ps(scale,_mm_cvtepi32_ps(groups[j]))));
+#else
         for (unsigned j=0;j<8;++j) {
             dst[i+2*j]=start+step*(p[4+j]&15);
             dst[i+2*j+1]=start+step*(p[4+j]>>4);
         }
+#endif
     }
 }

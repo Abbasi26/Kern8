@@ -37,6 +37,7 @@ jobs:
           ./k8native tiny.gguf --tokens 16 --chatml 'Hello'
           make k8lite libk8lite.so CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
           size k8lite
+          sh test-kern8lite.sh tiny.gguf
           ./k8lite scale.gguf --tokens 20 --ids "Once upon a time" > lite.ids
           ./k8native scale.gguf --tokens 20 --ids "Once upon a time" > native.ids
           diff -u native.ids lite.ids
@@ -61,6 +62,7 @@ jobs:
           name: Kern8-Linux-x64
           path: |
             k8lite
+            test-kern8lite.sh
             libk8lite.so
             k8native
             libk8native.so
@@ -85,11 +87,14 @@ jobs:
           python tests/tokenizer.py k8lite.dll tiny.gguf
           if ($LASTEXITCODE -ne 0) { throw "Tokenizer regression" }
           python tests/decoder.py k8lite.exe
+      - shell: powershell
+        run: ./Test-Kern8Lite.ps1 -Model ./tiny.gguf
       - uses: actions/upload-artifact@v4
         with:
           name: Kern8-Lite-Windows-x64
           path: |
             k8lite.exe
+            Test-Kern8Lite.ps1
             k8lite.dll
             include/k8_engine.h
             docs/NATIVE.md

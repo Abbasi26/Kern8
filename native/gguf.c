@@ -13,7 +13,14 @@
 
 static int map_file(lite *m,const char *file) {
 #ifdef _WIN32
-    HANDLE fd=CreateFileA(file,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,file,-1,NULL,0);
+    if (n<=0) return 0;
+    wchar_t *path=malloc((size_t)n*sizeof *path);
+    if (!path) return 0;
+    HANDLE fd=INVALID_HANDLE_VALUE;
+    if (MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,file,-1,path,n)==n)
+        fd=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,0,NULL);
+    free(path);
     if (fd==INVALID_HANDLE_VALUE) return 0;
     LARGE_INTEGER size;
     if (!GetFileSizeEx(fd,&size) || size.QuadPart<24) {CloseHandle(fd);return 0;}

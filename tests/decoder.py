@@ -68,6 +68,14 @@ run(lite, ['--chat'], code=2)
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp)/'test.gguf'
     raw = model.read_bytes()
+    unicode_path = Path(tmp)/'größer 🌍.gguf'
+    unicode_path.write_bytes(raw)
+    text = 'Grüße aus Köln 🌍'
+    direct = run(lite, [], [text], unicode_path)
+    piped = subprocess.run([lite, unicode_path, '--ids', '--tokens', '20'],
+                           input=(text+'\\n').encode(), capture_output=True, check=True, timeout=30)
+    assert direct[0][0] == piped.stdout.decode().strip()
+    assert direct[2][0]['prompt'] == json.loads(piped.stderr.splitlines()[-1])['prompt']
     for cut in (0, 20, 200, 4096, len(raw)//2):
         path.write_bytes(raw[:cut])
         run(lite, [], file=path, code=2)

@@ -8,7 +8,7 @@ struct k8n_engine {
     k8n_config cfg;
     k8n_info info;
     int32_t *history;
-    uint32_t filled;
+    uint32_t filled, prefill_chunk;
     void *state;
 };
 int engine_start(k8n_engine *e, const char *file);
