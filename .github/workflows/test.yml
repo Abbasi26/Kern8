@@ -1,0 +1,39 @@
+name: Kern8
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libcjson-dev libcurl4-openssl-dev
+      - run: make test integration CFLAGS="-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror"
+      - name: Sanitizers
+        run: |
+          for name in plan queue robust; do
+            src=$name
+            if [ "$src" = robust ]; then src=queue; fi
+            cc -std=c17 -Iinclude -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie src/$src.c tests/test_$name.c -o instrumented
+            UBSAN_OPTIONS=halt_on_error=1 ./instrumented
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: MSVC x64 and local backend
+        shell: cmd
+        run: |
+          set "VCPKG_ROOT=%VCPKG_INSTALLATION_ROOT%"
+          "%VCPKG_ROOT%\vcpkg.exe" install curl:x64-windows cjson:x64-windows || exit /b 1
+          set "PATH=%VCPKG_ROOT%\installed\x64-windows\bin;%PATH%"
+          for /f "usebackq tokens=*" %%a in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%a"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          call build.cmd local || exit /b 1
+          python tests\check.py || exit /b 1
