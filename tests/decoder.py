@@ -43,10 +43,10 @@ def verify(exe):
 base = verify(lite)
 if len(sys.argv) > 2:
     assert base == verify(Path(sys.argv[2]).resolve())
-for fmt, size in [('full', 163840), ('q8', 43520), ('q4', 23040)]:
+for fmt, size in [('full', 163840), ('q8', 43520), ('q4', 82560), ('q4-raw', 23040)]:
     result, info, _ = run(lite, ['--kv', fmt])
     assert info['kv_bytes'] == size
-    if fmt != 'q4':
+    if fmt != 'q4-raw':
         assert result[0] == expected
     print(fmt, size, 'identical sequences', sum(a == b for a,b in zip(base,result)), len(base))
 run(lite, ['--ctx', '16'], code=3)

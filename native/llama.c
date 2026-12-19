@@ -25,6 +25,7 @@ static int head_width(struct llama_model *model,const char *field,int fallback) 
     return width>0 && width<=16384 ? (int)width : 0;
 }
 int engine_start(k8n_engine *e,const char *file) {
+    if (e->cfg.kv==K8N_Q4_RAW) return K8N_INVALID;
     direct *d=calloc(1,sizeof *d);
     if (!d) return K8N_BACKEND;
     e->state=d;

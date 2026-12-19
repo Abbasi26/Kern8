@@ -28,7 +28,7 @@ static unsigned number(const char *s) {
 static int usage(void) {
     fputs("Usage: k8native|k8lite MODEL.gguf [options] [PROMPT ...]\n"
           "  --ctx N --tokens N --threads N --gpu-layers N --draft 0..8\n"
-          "  --kv auto|full|q8|q4 --kv-mib N --chat|--chatml --ids --cold --tune\n"
+          "  --kv auto|full|q8|q4|q4-raw --kv-mib N --chat|--chatml --ids --cold --tune\n"
           "  -- ends options. Without prompts, read one independent prompt per line.\n",stderr);
     return 2;
 }
@@ -87,6 +87,7 @@ int main(int argc,char **argv) {
             if (!strcmp(arg,"full")) cfg.kv=K8N_FULL;
             else if (!strcmp(arg,"q8")) cfg.kv=K8N_Q8;
             else if (!strcmp(arg,"q4")) cfg.kv=K8N_Q4;
+            else if (!strcmp(arg,"q4-raw")) cfg.kv=K8N_Q4_RAW;
             else if (!strcmp(arg,"auto")) cfg.kv=K8N_AUTO;
             else return usage();
             continue;

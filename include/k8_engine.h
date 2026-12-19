@@ -8,7 +8,7 @@ extern "C" {
    k8native and k8lite implement this interface separately. */
 typedef struct k8n_engine k8n_engine;
 enum { K8N_OK, K8N_INVALID, K8N_MODEL, K8N_CONTEXT, K8N_BACKEND, K8N_CANCELLED, K8N_BUDGET };
-enum { K8N_AUTO, K8N_FULL, K8N_Q8, K8N_Q4 };
+enum { K8N_AUTO, K8N_FULL, K8N_Q8, K8N_Q4, K8N_Q4_RAW };
 typedef struct {
     uint32_t size, context, threads, gpu_layers, kv, kv_mib, draft;
 } k8n_config;

@@ -1,5 +1,9 @@
 /* Single-sequence, dense LLaMA decoder. Scratch size is independent of context. */
 #include "lite.h"
+#define SINK 8u
+#define RECENT 32u
+#define RING (RECENT+K8N_LOOKAHEAD)
+#define HOT (SINK+RING)
 int engine_start(k8n_engine *e,const char *file) {
     if (e->cfg.threads>1 || sizeof(size_t)<8) return K8N_INVALID;
     lite *m=calloc(1,sizeof *m);
@@ -14,8 +18,20 @@ int engine_start(k8n_engine *e,const char *file) {
     int rc=choose_cache(e,rows*m->kv_dim,m->kv_dim,4);
     if (rc) return rc;
     m->row=(size_t)(e->info.kv_bytes/rows);
-    m->keys=calloc((size_t)rows/2,m->row);
-    m->values=calloc((size_t)rows/2,m->row);
+    unsigned ctx=e->info.context;
+    m->layer_bytes=ctx*m->row;
+    if (e->info.kv==K8N_Q4) {
+        /* Reserve space for rollback during speculative verification. */
+        m->hot_bytes=(size_t)(ctx<HOT?ctx:HOT)*m->kv_dim*4;
+        m->row=m->kv_dim/16*12;
+        unsigned cold=ctx>SINK+RECENT ? ctx-SINK-RECENT : 0;
+        m->layer_bytes=m->hot_bytes+cold*m->row;
+        e->info.kv_bytes=2*m->layer_bytes*m->depth;
+        if (e->cfg.kv_mib && e->info.kv_bytes>((uint64_t)e->cfg.kv_mib<<20))
+            return K8N_BUDGET;
+    }
+    m->keys=calloc(m->depth,m->layer_bytes);
+    m->values=calloc(m->depth,m->layer_bytes);
     m->work=calloc(6*m->dim+2*m->ff+m->vocab,sizeof(float));
     if (!m->keys || !m->values || !m->work) return K8N_BACKEND;
     if (e->cfg.gpu_layers) {
@@ -46,8 +62,13 @@ void engine_stop(k8n_engine *e) {
     lite_release(m);free(m);
 }
 int engine_rewind(k8n_engine *e,unsigned pos) {
-    /* Causal attention reads only rows <= pos, replacing the current row first. */
-    (void)e;(void)pos;return 0;
+    lite *m=e->state;
+    if (e->info.kv==K8N_Q4) {
+        if (pos<=SINK) m->high_water=pos;
+        else if (m->high_water>HOT && m->high_water>pos+K8N_LOOKAHEAD)
+            return K8N_BACKEND; /* Core replays if a required exact row was evicted. */
+    }
+    return 0;
 }
 static int mul(lite *m,const matrix *w,const float *x,float *out) {
 #ifdef K8_CUDA
@@ -79,20 +100,39 @@ static void rotate(lite *m,unsigned pos,float *q,float *k) {
         }
     }
 }
+static size_t slot(lite *m,unsigned t) {
+    unsigned index=t<SINK ? t : SINK+(t-SINK)%RING;
+    return (size_t)index*m->kv_dim*4;
+}
 static void attention(lite *m,unsigned fmt,size_t base,unsigned pos,
                       const float *q,float *k,float *v,float *out) {
     float peak[256],mass[256]={0};
     unsigned w=m->width,group=m->heads/m->kv;
     float scale=1/sqrtf((float)w);
-    size_t off=base+pos*m->row;
-    lite_pack(m->keys+off,k,m->kv_dim,fmt);
-    lite_pack(m->values+off,v,m->kv_dim,fmt);
+    int window=fmt==K8N_Q4;
+    size_t off=base+(window ? slot(m,pos) : pos*m->row);
+    unsigned storage=window ? K8N_FULL : fmt;
+    lite_pack(m->keys+off,k,m->kv_dim,storage);
+    lite_pack(m->values+off,v,m->kv_dim,storage);
+    if (window && pos>=SINK+RECENT) {
+        unsigned t=pos-RECENT;
+        size_t src=base+slot(m,t),dst=base+m->hot_bytes+(t-SINK)*m->row;
+        lite_archive(m->keys+dst,(const float *)(m->keys+src),m->kv_dim);
+        lite_archive(m->values+dst,(const float *)(m->values+src),m->kv_dim);
+    }
     memset(out,0,m->dim*sizeof *out);
     for (unsigned h=0;h<m->heads;++h) peak[h]=-INFINITY;
     /* Streaming softmax. Expand each GQA row once for all query heads. */
-    for (unsigned t=0;t<=pos;++t,base+=m->row) {
-        lite_unpack(k,m->keys+base,m->kv_dim,fmt);
-        lite_unpack(v,m->values+base,m->kv_dim,fmt);
+    for (unsigned t=0;t<=pos;++t) {
+        if (window && t>=SINK && t+RECENT<=pos) {
+            size_t src=base+m->hot_bytes+(t-SINK)*m->row;
+            lite_restore(k,m->keys+src,m->kv_dim);
+            lite_restore(v,m->values+src,m->kv_dim);
+        } else {
+            size_t src=base+(window ? slot(m,t) : t*m->row);
+            lite_unpack(k,m->keys+src,m->kv_dim,storage);
+            lite_unpack(v,m->values+src,m->kv_dim,storage);
+        }
         for (unsigned h=0;h<m->heads;++h) {
             unsigned j=h*w,r=h/group*w;
             float dot=0;
@@ -113,13 +153,14 @@ static int forward(k8n_engine *e,unsigned pos,int32_t token,int32_t *pred) {
     unsigned d=m->dim;
     float *x=m->work,*a=x+d,*q=a+d,*k=q+d,*v=k+d,*y=v+d;
     float *gate=y+d,*up=gate+m->ff,*logits=up+m->ff;
+    if (pos+1>m->high_water) m->high_water=pos+1;
     lite_expand(&m->embedding,(unsigned)token,x);
     for (unsigned l=0;l<m->depth;++l) {
         layer *b=&m->blocks[l];
         rms(m,&b->an,x,a);
         if (!mul(m,&b->q,a,q) || !mul(m,&b->k,a,k) || !mul(m,&b->v,a,v)) return K8N_BACKEND;
         rotate(m,pos,q,k);
-        attention(m,e->info.kv,l*m->row*e->info.context,pos,q,k,v,a);
+        attention(m,e->info.kv,l*m->layer_bytes,pos,q,k,v,a);
         if (!mul(m,&b->o,a,y)) return K8N_BACKEND;
         for (unsigned i=0;i<d;++i) x[i]+=y[i];
         rms(m,&b->fn,x,a);

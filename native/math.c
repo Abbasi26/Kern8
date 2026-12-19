@@ -96,3 +96,38 @@ void lite_matvec(const matrix *w,const float *x,float *y) {
         y[i]=sum;
     }
 }
+
+/* Per-group affine cache codec. The GGUF Q4_0 weight layout stays unchanged. */
+static void put_half(unsigned char *p,float x) {
+    unsigned bits=scale_bits(fabsf(x)) | (x<0 ? 32768u : 0u);
+    p[0]=(unsigned char)bits;p[1]=(unsigned char)(bits>>8);
+}
+void lite_archive(unsigned char *p,const float *src,unsigned n) {
+    for (unsigned i=0;i<n;i+=16,p+=12) {
+        float lo=src[i],hi=lo;
+        for (unsigned j=1;j<16;++j) {
+            float v=src[i+j];
+            if (!isfinite(v)) {lo=hi=NAN;break;}
+            if (v<lo) lo=v;
+            if (v>hi) hi=v;
+        }
+        put_half(p,lo);
+        put_half(p+2,(hi-lo)/15);
+        float start=half(p),step=half(p+2);
+        for (unsigned j=0;j<16;++j) {
+            float f=step>0 ? (src[i+j]-start)/step : 0;
+            unsigned q=!(f>0) ? 0 : f>=15 ? 15 : (unsigned)(f+0.5f);
+            if (j&1) p[4+j/2]|=(unsigned char)(q<<4);
+            else p[4+j/2]=(unsigned char)q;
+        }
+    }
+}
+void lite_restore(float *dst,const unsigned char *p,unsigned n) {
+    for (unsigned i=0;i<n;i+=16,p+=12) {
+        float start=half(p),step=half(p+2);
+        for (unsigned j=0;j<8;++j) {
+            dst[i+2*j]=start+step*(p[4+j]&15);
+            dst[i+2*j+1]=start+step*(p[4+j]>>4);
+        }
+    }
+}

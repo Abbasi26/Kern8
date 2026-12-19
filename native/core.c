@@ -29,7 +29,8 @@ uint32_t k8n_abi(void) { return 1; }
 int choose_cache(k8n_engine *e, uint64_t entries, unsigned width, unsigned full_bytes) {
     if (!entries || entries>UINT64_MAX/40 || !width) return K8N_MODEL;
     uint64_t budget=e->cfg.kv_mib ? (uint64_t)e->cfg.kv_mib<<20 : UINT64_MAX;
-    for (unsigned fmt=K8N_FULL; fmt<=K8N_Q4; ++fmt) {
+    for (unsigned fmt=K8N_FULL; fmt<=K8N_Q4_RAW; ++fmt) {
+        if (fmt==K8N_Q4_RAW && e->cfg.kv!=fmt) continue;
         if (e->cfg.kv && e->cfg.kv!=fmt) continue;
         if (fmt!=K8N_FULL && width%32) continue;
         uint64_t bytes=fmt==K8N_FULL ? entries*full_bytes : entries/32*(fmt==K8N_Q8 ? 34 : 18);
@@ -47,7 +48,7 @@ int k8n_open(const char *model,const k8n_config *cfg,k8n_engine **out) {
     *out=NULL;
     if (!model || !*model || !cfg || cfg->size!=sizeof *cfg ||
         cfg->context<8 || cfg->context>131072 || cfg->threads>256 ||
-        cfg->kv>K8N_Q4 || cfg->draft>K8N_LOOKAHEAD || cfg->gpu_layers>4096)
+        cfg->kv>K8N_Q4_RAW || cfg->draft>K8N_LOOKAHEAD || cfg->gpu_layers>4096)
         return K8N_INVALID;
     k8n_engine *e=calloc(1,sizeof *e);
     if (!e) return K8N_BACKEND;

@@ -15,7 +15,8 @@ jobs:
           curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
           echo '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b  tiny.gguf' | sha256sum -c -
           python3 tests/inspect_fixture.py tiny.gguf
-          curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories15M-q4_0.gguf -o scale.gguf
+          curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/main/tinyllamas/stories15M-q4_0.gguf -o scale.gguf
+          sha256sum scale.gguf
           echo '66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739  scale.gguf' | sha256sum -c -
           python3 tests/inspect_fixture.py scale.gguf
           curl -fsSL --retry 4 https://github.com/ggml-org/llama.cpp/releases/download/b13491/llama-b13491-bin-ubuntu-x64.tar.gz -o server.tgz
