@@ -29,6 +29,8 @@ def number(low, high):
 
 @contextmanager
 def engine(a):
+    if a.no_thinking and not (a.server and a.model):
+        raise Invalid("--no-thinking requires a managed llama-server")
     if not a.server and not a.model:
         yield None
         return
@@ -40,6 +42,8 @@ def engine(a):
            "--cache-ram", str(a.cache_ram), "--fit", "on", "--fit-target", str(a.reserve)]
     if a.cpu:
         cmd.extend(["-ngl", "0"])
+    if a.no_thinking:
+        cmd.extend(["--chat-template-kwargs", '{"enable_thinking":false}'])
     if a.chat_template:
         cmd.extend(["--chat-template", a.chat_template])
     env = {k:v for k,v in os.environ.items()
@@ -125,6 +129,7 @@ def main():
     s.add_argument("--cache-ram", type=number(0,1048576), default=0, help="backend prompt cache, MiB")
     s.add_argument("--cpu", action="store_true")
     s.add_argument("--chat-template")
+    s.add_argument("--no-thinking", action="store_true", help="request enable_thinking=false from a compatible managed template")
     s.add_argument("--workers", type=number(1,8), default=1)
     s.add_argument("--capacity", type=number(1,64), default=32)
     s.add_argument("--policy", choices=POLICIES, default="robust")

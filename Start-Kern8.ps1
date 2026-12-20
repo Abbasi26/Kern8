@@ -8,7 +8,8 @@ param(
     [ValidateRange(1,65535)][int]$Port = 8787,
     [ValidateRange(1,65535)][int]$Backend = 8080,
     [ValidateRange(-1,255)][int]$MonitorGpu = -1,
-    [switch]$Cpu
+    [switch]$Cpu,
+    [switch]$NoThinking
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'k8live.dll'))) {
@@ -33,6 +34,7 @@ try {
                    '--workers',"$Workers",'--context',"$Context")
     if ($Server) { $Arguments += @('--server',$Server,'--model',$Model) }
     if ($MonitorGpu -ge 0) { $Arguments += @('--monitor-gpu',"$MonitorGpu") }
+    if ($NoThinking) { $Arguments += '--no-thinking' }
     if ($Cpu) { $Arguments += '--cpu' }
     Write-Host "Open http://127.0.0.1:$Port/ after startup. Stop with Ctrl+C." -ForegroundColor Cyan
     & $Python @Arguments

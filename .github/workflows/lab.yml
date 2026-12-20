@@ -1,0 +1,93 @@
+name: Local engine comparison
+on:
+  workflow_dispatch:
+    inputs:
+      no_thinking:
+        description: Request enable_thinking=false on Nanbeige (experimental)
+        type: boolean
+        default: false
+      model:
+        description: Model to test (all downloads several GB)
+        type: choice
+        options: [tiny, qwen, nanbeige, lfm, olmoe, all]
+        default: tiny
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model)) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/engine_lab.py download --key "$MODEL_KEY"
+        env:
+          MODEL_KEY: ${{ matrix.model }}
+      - if: matrix.model == 'tiny'
+        run: |
+          make k8lite
+          python3 scripts/engine_lab.py lite --gguf models/*.gguf | tee result.json
+        shell: bash
+      - if: matrix.model == 'qwen' || matrix.model == 'nanbeige'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcjson-dev libcurl4-openssl-dev
+          make libk8live.so
+          curl -fsSL --retry 3 https://github.com/ggml-org/llama.cpp/releases/download/b13491/llama-b13491-bin-ubuntu-x64.tar.gz -o server.tgz
+          echo '1dc044a1c54cde18bfbaa2aae2fbcdaf297e892d8d9dba6f9a277a778f07e42d  server.tgz' | sha256sum -c -
+          mkdir engine
+          tar -xzf server.tgz --strip-components=1 -C engine
+          export LD_LIBRARY_PATH="$PWD/engine"
+          export KERN8_TOKEN="$(python3 -m kern8 key)"
+          opts=()
+          if [[ "${{ matrix.model }}" == nanbeige && "${{ inputs.no_thinking }}" == true ]]; then opts+=(--no-thinking); fi
+          python3 -m kern8 serve "${opts[@]}" --server engine/llama-server --model models/*.gguf --cpu --context 2048 > engine.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; tail -35 engine.log' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if python3 -m kern8 status 2>/dev/null; then break; fi
+            sleep 1
+          done
+          python3 scripts/engine_lab.py live --long --answers --tokens 512 | tee result.json
+          python3 scripts/engine_lab.py live --no-stream --tokens 512 | tee usage.json
+          python3 scripts/engine_lab.py llama --long --answers --tokens 512 | tee direct.json
+      - if: matrix.model == 'lfm' || matrix.model == 'olmoe'
+        shell: bash
+        run: |
+          pkg=colibri-v2.4.0-linux-x86_64.tar.gz
+          sha=0391c357e8100bdc45c31dfa90aca9968a8012fd359171c6fd174b49ce105a76
+          curl -fsSL --retry 3 "https://github.com/JustVugg/colibri/releases/download/v2.4.0/$pkg" -o engine.tgz
+          echo "$sha  engine.tgz" | sha256sum -c -
+          mkdir engine
+          tar -xzf engine.tgz -C engine
+          cli=$(find engine -type f -name coli -print -quit)
+          python3 "$cli" import models/*.gguf
+          python3 "$cli" info --model models/*.colibri
+          python3 "$cli" plan --model models/*.colibri
+          COLI_PREFIX_STORE=0 python3 "$cli" serve --model models/*.colibri --ctx 2048 > engine.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; tail -40 engine.log' EXIT
+          for i in {1..120}; do
+            kill -0 "$pid"
+            if curl -fsS http://127.0.0.1:8000/v1/models 2>/dev/null; then break; fi
+            sleep 1
+          done
+          opts=()
+          if [[ "${{ matrix.model }}" == olmoe ]]; then opts+=(--stop '<|endoftext|>'); fi
+          python3 scripts/engine_lab.py colibri "${opts[@]}" --long --answers | tee result.json
+          python3 scripts/engine_lab.py colibri "${opts[@]}" --no-stream | tee usage.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-${{ matrix.model }}
+          path: |
+            result.json
+            usage.json
+            direct.json
