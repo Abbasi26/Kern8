@@ -49,17 +49,15 @@ jobs:
       - if: matrix.model == 'lfm'
         shell: bash
         run: |
-          curl -fsSL --retry 3 https://api.github.com/repos/JustVugg/colibri/releases/tags/v2.4.0 -o release.json
-          jq -r '.assets[] | [.name,.digest] | @tsv' release.json
           pkg=colibri-v2.4.0-linux-x86_64.tar.gz
-          sha=$(jq -er --arg pkg "$pkg" '.assets[] | select(.name==$pkg) | .digest | split(":")[1]' release.json)
+          sha=0391c357e8100bdc45c31dfa90aca9968a8012fd359171c6fd174b49ce105a76
           curl -fsSL --retry 3 "https://github.com/JustVugg/colibri/releases/download/v2.4.0/$pkg" -o engine.tgz
           echo "$sha  engine.tgz" | sha256sum -c -
           mkdir engine
           tar -xzf engine.tgz -C engine
           cli=$(find engine -type f -name coli -print -quit)
-          python3 "$cli" info
           python3 "$cli" import models/*.gguf
+          python3 "$cli" info --model models/*.colibri
           python3 "$cli" plan --model models/*.colibri
           python3 "$cli" serve --model models/*.colibri > engine.log 2>&1 &
           pid=$!
