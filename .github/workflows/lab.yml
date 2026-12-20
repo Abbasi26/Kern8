@@ -7,9 +7,6 @@ on:
         type: choice
         options: [tiny, qwen, nanbeige, lfm, olmoe, all]
         default: tiny
-  push:
-    branches: ['kern8/engine-lab']
-    paths: ['scripts/engine_lab.py', '.github/workflows/lab.yml']
 permissions:
   contents: read
 jobs:
@@ -19,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ${{ fromJSON(inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model || 'olmoe')) }}
+        model: ${{ fromJSON(inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model)) }}
     steps:
       - uses: actions/checkout@v6
         with:

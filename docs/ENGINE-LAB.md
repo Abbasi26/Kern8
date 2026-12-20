@@ -48,15 +48,18 @@ $dir = [IO.Path]::ChangeExtension($gguf, 'colibri')
 & $coli plan --model $dir
 & $coli doctor --model $dir
 $env:COLI_PREFIX_STORE = '0'
+$env:COLI_VULKAN = '1'
 & $coli serve --model $dir --ctx 2048
 ~~~
 
-Den von import gemeldeten Ordner prüfen, die GGUF-Datei behalten. Nach dem Start im zweiten Fenster:
+[Vulkan](https://github.com/JustVugg/colibri/blob/main/docs/vulkan.md) im Startprotokoll prüfen. Bei fehlendem Gerät kann der Server auf die CPU wechseln. Den von import gemeldeten Ordner prüfen, die GGUF-Datei behalten. Nach dem Start im zweiten Fenster:
 
 ~~~powershell
 python scripts/engine_lab.py colibri --gpu 0 --long --answers
 python scripts/engine_lab.py colibri --gpu 0 --no-stream
 ~~~
+
+Für das Expertenmodell alle Instanzen beenden und mit `--key olmoe` sowie `.\models\OLMoE-1B-7B-0924-Instruct-Q4_K_M.gguf` wiederholen. Über die Trefferstatistik im Serverprotokoll prüfen, welche Experten tatsächlich auf der GPU liegen.
 
 Der Test liest die Modell-ID über GET /v1/models und verwendet POST /v1/chat/completions. Bei mehreren IDs `--model ID` angeben. Der [Live-Backendcode](../src/backend.c) benötigt zusätzlich /props, /apply-template, /tokenize und /completion mit Slotsteuerung. Colibrì läuft über den Testclient separat. Eine Integration in die Warteschlange muss Tokenzählung, Kontextgrenzen und Abbruch je Backend behandeln. Geschätzte Tokenmengen dürfen keine exakten Slotwerte vortäuschen.
 
@@ -79,3 +82,21 @@ Der Chat-Test verlangt exakte Antworten für Multiplikation, Fehlerrechner, JSON
 - end_to_end_tps verwendet gemeldete Ausgabetokens geteilt durch die gesamte Anfragezeit inklusive Prompt. Fehlende Nutzungsdaten ergeben null. Dafür einen separaten Lauf mit --no-stream verwenden. Das ist keine reine Decode-Rate.
 - min_available_ram_mib erfasst die kleinste beobachtete verfügbare Systemspeichermenge. GPU-Werte stammen aus nvidia-smi für die ganze Karte. Die Abtastung kann Spitzen verpassen. Serverstart, Prozessspitzen, Datei- und Netzwerkzugriffe werden nicht erfasst.
 - Vergleichbare Messungen brauchen denselben Modellhash, Kontext, Build, Backend, Prompt und Tokenrahmen. GPU-Messwerte erst nach Prüfung des Offload-Protokolls dem Gerät zuordnen. Der [Workflow](../.github/workflows/lab.yml) führt CPU-Vergleiche mit eigenen Modell-Downloads durch.
+
+## Welche Erweiterungen lohnen sich?
+
+| Priorität | Option | Begründung und nächster Nachweis |
+|---|---|---|
+| 1 | Kontext, Ausgabe und Zusatzcache getrennt begrenzen | Beim Colibrì-Lauf mit LFM3 wählte der [erste Start](https://github.com/Abbasi26/Kern8/actions/runs/50639199266/job/156255311345) auf dem größeren CPU-Runner 65.536 Positionen, 0,75 GiB KV und bis zu 3.584 MiB zusätzlichen Präfixspeicher. Mit 2.048 Positionen und deaktiviertem Präfixspeicher meldete der [zweite Start](https://github.com/Abbasi26/Kern8/actions/runs/50639333420/job/156255717617) 0,03 GiB KV. Das sind Cacheangaben, keine Prozessgrößen. Für Reasoning genug Ausgabetokens lassen. |
+| 2 | KV-Typen in llama.cpp vergleichen | Erst Standardwerte, dann Q8 und beim [Nanbeige-Q4-Modell](https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF) die vom Anbieter empfohlene Kombination q5_1 für K und V. Nur mit kompatiblem Backend. Bei extern gestartetem [llama-server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) die Schalter -ctk und -ctv nutzen. Der verwaltete Starter reicht diese Schalter aktuell nicht durch. |
+| 3 | Projektdokumente statt Gewichte abrufen | Für einen ausgewählten Ordner Dateiversion, Zeilen und Belegtext erfassen. Nur tatsächlich benötigte Abschnitte in die Anfrage übernehmen. Das spart Promptarbeit, die Rechenkosten für die Gewichte bleiben bestehen. |
+| 4 | ExLlamaV3 als unabhängige Gegenprobe | [Turing ist aufgeführt](https://github.com/turboderp-org/exllamav3). Separates EXL3-Modell und anderes Backend erforderlich. Erst mit gleichem Ausgangsmodell und gleichen Aufgaben vergleichen. |
+| 5 | Zweiter Rechner | Einen kompletten Inferenzdienst auf dem stärkeren Rechner ausführen. Kern8 nur über explizit eingerichteten, authentifizierten lokalen Tunnel nutzen. [llama.cpp RPC](https://github.com/ggml-org/llama.cpp/blob/master/tools/rpc/README.md) ist experimentell und gehört nicht ins offene Netz. |
+
+### Modelle ohne lokale SSD
+
+Ein schreibgeschütztes Netzlaufwerk mit stabiler GGUF-Datei ist der einfachste Vergleich. Bei Memory Mapping können Seiten später erneut fehlen. Erst ein erfolgreicher Offline-Test mit mehreren neuen Prompts belegt Weiterbetrieb für diese Sitzung. Einen getrennten Testdatenträger verwenden, nie eine aktiv gemappte Datei löschen oder verändern.
+
+[Google Drive](https://developers.google.com/workspace/drive/api/guides/manage-downloads) erlaubt Teilabrufe von Binärdateien. Kern8 hat dafür keinen Modelllader. Für 2,60 GiB bei 100 Mbit/s sind bereits rund 223 Sekunden reine Übertragungszeit nötig. [Model Streamer](https://github.com/dsx-ai-factory/model-streamer) zeigt Parallelabrufe für andere Speicher und Tensorformate. Google Cloud Storage und Google Drive haben verschiedene APIs. Eine Übernahme würde einen eigenen GGUF-Lader, Prüfung der unveränderten Dateiversion und ein dauerhaftes Ziel für alle benötigten Tensoren erfordern. Lite greift auch bei CUDA auf CPU-seitige Daten zu, darunter Embeddings und Normgewichte.
+
+Für den Nachweis einen Start mit lokaler Referenz und einen mit der Alternativquelle messen. Prozessstart bis Bereitschaft, RAM und VRAM einschließlich Laden, ausgelagerte Seiten, Dateizugriffe und Netzbytes separat erfassen. Verbindung zur Modellquelle danach unterbrechen und neue Aufgaben testen. Das Laborskript allein kann weder SSD-Freiheit noch vollständige GPU-Residenz belegen.

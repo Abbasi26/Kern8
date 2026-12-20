@@ -94,7 +94,7 @@ def request(a, body=None):
     if a.engine == "live":
         headers["Authorization"] = "Bearer " + os.environ["KERN8_TOKEN"]
     conn = http.client.HTTPConnection("127.0.0.1", a.port, timeout=a.timeout)
-    start = time.monotonic()
+    start = time.perf_counter()
     try:
         if body is None:
             conn.request("GET", "/v1/models", headers=headers)
@@ -115,7 +115,7 @@ def request(a, body=None):
             count = (item.get("usage") or {}).get("completion_tokens")
         else:
             for line in resp:
-                if time.monotonic() - start > a.timeout:
+                if time.perf_counter() - start > a.timeout:
                     raise TimeoutError("stream deadline")
                 if not line.startswith(b"data:"):
                     continue
@@ -132,13 +132,13 @@ def request(a, body=None):
                     delta = choice.get("delta", {}).get("content")
                     if delta:
                         if first is None:
-                            first = round(1000 * (time.monotonic()-start), 2)
+                            first = round(1000 * (time.perf_counter()-start), 2)
                         parts.append(delta)
             else:
                 raise RuntimeError("incomplete stream")
-        elapsed = time.monotonic() - start
+        elapsed = time.perf_counter() - start
         return "".join(parts).strip(), dict(first_text_ms=first, total_ms=round(elapsed*1000, 2),
-            finish=reason, tokens=count, end_to_end_tps=round(count/elapsed, 2) if count else None)
+            finish=reason, tokens=count, end_to_end_tps=round(count/elapsed, 2) if count and elapsed > 0 else None)
     finally:
         conn.close()
 
