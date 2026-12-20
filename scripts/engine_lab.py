@@ -24,6 +24,8 @@ MODELS = {
              "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", "live"),
     "nanbeige": ("Nanbeige/Nanbeige4.3-3B-GGUF", "Nanbeige4.3-3B-Q4_K_M.gguf",
                  "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8", "live candidate"),
+    "olmoe": ("bartowski/OLMoE-1B-7B-0924-Instruct-GGUF", "OLMoE-1B-7B-0924-Instruct-Q4_K_M.gguf",
+              "3bd9ec48045f526508956ef663c5c11dbb3ef791a06f4e10a6be88379c40e1fe", "colibri MoE"),
     "lfm": ("LiquidAI/LFM3-VL-2B-GGUF", "LFM3-VL-2B-Q4_K_M.gguf",
             "56dac2e192ff0d9ab8507f4f1aeb4aed0463449bbbefaac79497f041c95f21eb", "colibri"),
 }

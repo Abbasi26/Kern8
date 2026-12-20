@@ -1,6 +1,12 @@
 name: Local engine comparison
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: Model to test (all downloads several GB)
+        type: choice
+        options: [tiny, qwen, nanbeige, lfm, olmoe, all]
+        default: tiny
   push:
     branches: ['kern8/engine-lab']
     paths: ['scripts/engine_lab.py', '.github/workflows/lab.yml']
@@ -9,16 +15,18 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        model: [tiny, qwen, nanbeige, lfm]
+        model: ${{ fromJSON(inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model || 'olmoe')) }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: python3 scripts/engine_lab.py download --key ${{ matrix.model }}
+      - run: python3 scripts/engine_lab.py download --key "$MODEL_KEY"
+        env:
+          MODEL_KEY: ${{ matrix.model }}
       - if: matrix.model == 'tiny'
         run: |
           make k8lite
@@ -47,7 +55,7 @@ jobs:
           python3 scripts/engine_lab.py live --long --answers --tokens 512 | tee result.json
           python3 scripts/engine_lab.py live --no-stream --tokens 512 | tee usage.json
           python3 scripts/engine_lab.py llama --long --answers --tokens 512 | tee direct.json
-      - if: matrix.model == 'lfm'
+      - if: matrix.model == 'lfm' || matrix.model == 'olmoe'
         shell: bash
         run: |
           pkg=colibri-v2.4.0-linux-x86_64.tar.gz
