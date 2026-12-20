@@ -2,6 +2,10 @@ name: Local engine comparison
 on:
   workflow_dispatch:
     inputs:
+      no_thinking:
+        description: Request enable_thinking=false on Nanbeige (experimental)
+        type: boolean
+        default: false
       model:
         description: Model to test (all downloads several GB)
         type: choice
@@ -42,7 +46,7 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/engine"
           export KERN8_TOKEN="$(python3 -m kern8 key)"
           opts=()
-          if [[ "${{ matrix.model }}" == nanbeige ]]; then opts+=(--no-thinking); fi
+          if [[ "${{ matrix.model }}" == nanbeige && "${{ inputs.no_thinking }}" == true ]]; then opts+=(--no-thinking); fi
           python3 -m kern8 serve "${opts[@]}" --server engine/llama-server --model models/*.gguf --cpu --context 2048 > engine.log 2>&1 &
           pid=$!
           trap 'kill "$pid" || true; tail -35 engine.log' EXIT
