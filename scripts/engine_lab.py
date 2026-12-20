@@ -170,8 +170,11 @@ def chat(a, report):
                 messages = [dict(role="user", content="Merke dir den Code K8-472."),
                             dict(role="assistant", content="OK")]
             messages.append(dict(role="user", content=prompt))
-            text, meta = request(a, dict(model=model, messages=messages, temperature=0,
-                                         max_tokens=a.tokens, stream=not a.no_stream))
+            body = dict(model=model, messages=messages, temperature=0,
+                        max_tokens=a.tokens, stream=not a.no_stream)
+            if a.stop:
+                body["stop"] = [a.stop]
+            text, meta = request(a, body)
             if not text and meta["finish"] != "length":
                 raise RuntimeError(f"empty answer for {key}")
             if a.answers:
@@ -207,6 +210,7 @@ def main():
     p.add_argument("--gguf", type=Path)
     p.add_argument("--port", type=int)
     p.add_argument("--model")
+    p.add_argument("--stop", help="literal stop string for Colibri or llama-server")
     p.add_argument("--gpu", type=int)
     p.add_argument("--repeat", type=int, default=1)
     p.add_argument("--tokens", type=int, default=512)
@@ -216,6 +220,8 @@ def main():
     p.add_argument("--no-stream", action="store_true")
     p.add_argument("--strict", action="store_true")
     a = p.parse_args()
+    if a.stop and a.engine not in ("llama","colibri"):
+        p.error("--stop requires colibri or llama")
     if a.engine == "list":
         for key, (_, _, sha, backend) in MODELS.items():
             print(key, backend, url(key), sha)
@@ -232,7 +238,7 @@ def main():
     if not 1 <= a.repeat <= 100 or not 1 <= a.tokens <= 4096 or a.timeout < 1:
         p.error("invalid limits")
     a.port = a.port or {"live":8787,"colibri":8000,"llama":8080}.get(a.engine)
-    report = dict(engine=a.engine, rows=[], hardware={})
+    report = dict(engine=a.engine, rows=[], hardware={}, stop=a.stop, token_limit=8 if a.engine=="lite" else a.tokens)
     stop = threading.Event()
     sampler = threading.Thread(target=sample, args=(stop,report["hardware"],a.gpu))
     sampler.start()

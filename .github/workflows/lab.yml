@@ -1,5 +1,8 @@
 name: Local engine comparison
 on:
+  push:
+    branches: ['kern8/engine-lab']
+    paths: ['kern8/__main__.py', 'scripts/engine_lab.py']
   workflow_dispatch:
     inputs:
       model:
@@ -16,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ${{ fromJSON(inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model)) }}
+        model: ${{ fromJSON(github.event_name == 'push' && '["nanbeige","olmoe"]' || inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model)) }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -41,7 +44,9 @@ jobs:
           tar -xzf server.tgz --strip-components=1 -C engine
           export LD_LIBRARY_PATH="$PWD/engine"
           export KERN8_TOKEN="$(python3 -m kern8 key)"
-          python3 -m kern8 serve --server engine/llama-server --model models/*.gguf --cpu --context 2048 > engine.log 2>&1 &
+          opts=()
+          if [[ "${{ matrix.model }}" == nanbeige ]]; then opts+=(--no-thinking); fi
+          python3 -m kern8 serve "${opts[@]}" --server engine/llama-server --model models/*.gguf --cpu --context 2048 > engine.log 2>&1 &
           pid=$!
           trap 'kill "$pid" || true; tail -35 engine.log' EXIT
           for i in {1..120}; do
@@ -73,8 +78,10 @@ jobs:
             if curl -fsS http://127.0.0.1:8000/v1/models 2>/dev/null; then break; fi
             sleep 1
           done
-          python3 scripts/engine_lab.py colibri --long --answers | tee result.json
-          python3 scripts/engine_lab.py colibri --no-stream | tee usage.json
+          opts=()
+          if [[ "${{ matrix.model }}" == olmoe ]]; then opts+=(--stop '<|endoftext|>'); fi
+          python3 scripts/engine_lab.py colibri "${opts[@]}" --long --answers | tee result.json
+          python3 scripts/engine_lab.py colibri "${opts[@]}" --no-stream | tee usage.json
       - if: always()
         uses: actions/upload-artifact@v4
         with:
