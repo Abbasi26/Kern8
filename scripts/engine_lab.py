@@ -177,8 +177,14 @@ def chat(a, report):
             text, meta = request(a, body)
             if not text and meta["finish"] != "length":
                 raise RuntimeError(f"empty answer for {key}")
+            # A raw completion can start inside a template-opened reasoning block.
+            # Keep the strict wire result separate from the diagnostic final score.
+            before, marker, after = text.partition("</think>")
+            final = after.strip() if marker else before
+            meta["reasoning_marker"] = bool(marker)
+            meta["final_passed"] = meta["finish"] == "stop" and correct(final, expected)
             if a.answers:
-                meta["answer"] = text
+                meta["answer"] = final
             report["rows"].append(dict(task=key, run=run+1, **meta,
                 passed=meta["finish"] == "stop" and correct(text, expected)))
 
@@ -251,6 +257,8 @@ def main():
         stop.set()
         sampler.join()
     report["passed"] = sum(row["passed"] for row in report["rows"])
+    if a.engine != "lite":
+        report["final_passed"] = sum(row["final_passed"] for row in report["rows"])
     report["total"] = len(report["rows"])
     print(json.dumps(report, ensure_ascii=True))
     if "error" in report:

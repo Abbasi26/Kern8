@@ -32,7 +32,7 @@ class Stub(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         assert body["model"] == "test" and body["temperature"] == 0
         choice = {"finish_reason":"stop"}
-        choice["delta" if body["stream"] else "message"] = {"content":"391"}
+        choice["delta" if body["stream"] else "message"] = {"content":"prefix</think>PC17" if len(requests)==3 else "391"}
         payload = json.dumps(dict(choices=[choice], usage=dict(completion_tokens=2))).encode()
         if body["stream"]:
             payload = b"data: " + payload + b"\n\ndata: [DONE]\n\n"
@@ -53,6 +53,8 @@ with HTTPServer(("127.0.0.1", 0), Stub) as server:
                 assert run.returncode == 2, (run.stdout, run.stderr)
                 result = json.loads(run.stdout)
                 assert "error" not in result and result["passed"] == 1 and result["total"] == 7
+                assert result["final_passed"] == 2 and result["rows"][1]["reasoning_marker"]
+                assert not result["rows"][1]["passed"]
                 assert len(requests) == 8
                 assert all(x == ("Bearer "+secret if engine=="live" else None) for x in requests)
                 assert secret.encode() not in run.stdout

@@ -100,3 +100,19 @@ Ein schreibgeschütztes Netzlaufwerk mit stabiler GGUF-Datei ist der einfachste 
 [Google Drive](https://developers.google.com/workspace/drive/api/guides/manage-downloads) erlaubt Teilabrufe von Binärdateien. Kern8 hat dafür keinen Modelllader. Für 2,60 GiB bei 100 Mbit/s sind bereits rund 223 Sekunden reine Übertragungszeit nötig. [Model Streamer](https://github.com/dsx-ai-factory/model-streamer) zeigt Parallelabrufe für andere Speicher und Tensorformate. Google Cloud Storage und Google Drive haben verschiedene APIs. Eine Übernahme würde einen eigenen GGUF-Lader, Prüfung der unveränderten Dateiversion und ein dauerhaftes Ziel für alle benötigten Tensoren erfordern. Lite greift auch bei CUDA auf CPU-seitige Daten zu, darunter Embeddings und Normgewichte.
 
 Für den Nachweis einen Start mit lokaler Referenz und einen mit der Alternativquelle messen. Prozessstart bis Bereitschaft, RAM und VRAM einschließlich Laden, ausgelagerte Seiten, Dateizugriffe und Netzbytes separat erfassen. Verbindung zur Modellquelle danach unterbrechen und neue Aufgaben testen. Das Laborskript allein kann weder SSD-Freiheit noch vollständige GPU-Residenz belegen.
+
+## Gemessene CPU-Ergebnisse vom 20. Dezember 2026
+
+Linux auf GitHub Actions mit mehr als 8 GiB RAM. Kein Nachweis für eine RTX 2070. Die Chatläufe verwenden 2.048 Kontextpositionen, 512 Ausgabetokens, Temperatur 0 und die sieben Aufgaben einschließlich --long. Die Modelle und Chatvorlagen unterscheiden sich. Diese Stichprobe ist kein allgemeines Modellranking.
+
+| Kombination | Strikt | Beobachtung |
+|---|---:|---|
+| [Lite, TinyLlama](https://github.com/Abbasi26/Kern8/actions/runs/50639333420/job/156255717899) | 4/4 | Alle vier kurzen Tokenfolgen korrekt. Kein Dialogtest. |
+| [Live, Qwen2.5 1.5B](https://github.com/Abbasi26/Kern8/actions/runs/50639333420/job/156255717814) | 2/7 | Alle sieben Texte waren identisch zum direkten llama.cpp-Endpunkt. Neben Formatabweichungen auch eine falsche PowerShell-Summe. |
+| [Live, Nanbeige 3B mit Standardvorlage](https://github.com/Abbasi26/Kern8/actions/runs/50639333420/job/156255717906) | 0/7 | Sechs korrekte Endantworten hinter der Denkmarkierung. Direkter Chat trennt diesen Anteil und erreicht 6/7. |
+| [Colibrì 2.4.0, LFM3](https://github.com/Abbasi26/Kern8/actions/runs/50639333420/job/156255717617) | 6/7 | Verlauf nicht exakt beantwortet. Bei 128 Ausgabetokens war bereits eine Antwort ohne sichtbares Ergebnis geblieben. |
+| [Colibrì 2.4.0, OLMoE 0924](https://github.com/Abbasi26/Kern8/actions/runs/50639559465/job/156256432777) | 0/7 | Siebenmal das Limit erreicht, teilweise sichtbare Endmarkierungen. Alle Experten passten in den RAM des Runners. |
+
+Die strikte Kennzahl `passed` bewertet den gelieferten Antworttext einschließlich zusätzlicher Zeichen nach Entfernen äußerer Leerzeichen. `final_passed` bewertet zusätzlich den Teil nach der ersten schließenden Denkmarkierung, wenn vorhanden. Das dient der Diagnose und ändert weder den Exitcode noch die Serverantwort. `--answers` speichert diesen Endteil. Eine unvollständige Ausgabe gilt auch dann als Fehler, wenn Teile korrekt sind. Live verwendet die Rohvervollständigung des Backends mit vorbereiteten Token-IDs. Ein direkter Chatserver kann zusätzliche Modellregeln anwenden.
+
+Beim Start über `Start-Kern8.ps1` fordert `-NoThinking` für kompatible Chatvorlagen `enable_thinking=false` an. Bei Python heißt die Option `--no-thinking`. Sie benötigt den verwalteten Server. Bei OLMoE lässt sich `python scripts/engine_lab.py colibri --long --stop '<|endoftext|>'` als Gegenprobe nutzen.

@@ -1,8 +1,5 @@
 name: Local engine comparison
 on:
-  push:
-    branches: ['kern8/engine-lab']
-    paths: ['kern8/__main__.py', 'scripts/engine_lab.py']
   workflow_dispatch:
     inputs:
       model:
@@ -19,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: ${{ fromJSON(github.event_name == 'push' && '["nanbeige","olmoe"]' || inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model)) }}
+        model: ${{ fromJSON(inputs.model == 'all' && '["tiny","qwen","nanbeige","lfm","olmoe"]' || format('["{0}"]', inputs.model)) }}
     steps:
       - uses: actions/checkout@v6
         with:
