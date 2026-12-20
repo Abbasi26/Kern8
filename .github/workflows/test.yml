@@ -12,6 +12,7 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libcjson-dev libcurl4-openssl-dev
       - run: make test integration CFLAGS="-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror"
+      - run: python3 tests/engine_lab.py
       - name: Local browser console
         run: |
           python3 -m venv .venv
@@ -46,6 +47,7 @@ jobs:
           call build.cmd local || exit /b 1
           python tests\check.py || exit /b 1
           python tests\service.py || exit /b 1
+          python tests\engine_lab.py || exit /b 1
           python tests\agents.py || exit /b 1
       - name: Verify portable binaries
         shell: powershell

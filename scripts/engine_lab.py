@@ -170,8 +170,10 @@ def chat(a, report):
             messages.append(dict(role="user", content=prompt))
             text, meta = request(a, dict(model=model, messages=messages, temperature=0,
                                          max_tokens=a.tokens, stream=not a.no_stream))
-            if not text:
+            if not text and meta["finish"] != "length":
                 raise RuntimeError(f"empty answer for {key}")
+            if a.answers:
+                meta["answer"] = text
             report["rows"].append(dict(task=key, run=run+1, **meta,
                 passed=meta["finish"] == "stop" and correct(text, expected)))
 
@@ -205,7 +207,8 @@ def main():
     p.add_argument("--model")
     p.add_argument("--gpu", type=int)
     p.add_argument("--repeat", type=int, default=1)
-    p.add_argument("--tokens", type=int, default=128)
+    p.add_argument("--tokens", type=int, default=512)
+    p.add_argument("--answers", action="store_true", help="include model output in JSON")
     p.add_argument("--timeout", type=int, default=300)
     p.add_argument("--long", action="store_true")
     p.add_argument("--no-stream", action="store_true")
