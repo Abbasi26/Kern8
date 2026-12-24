@@ -62,6 +62,44 @@ for draft in ('0', '8'):
     assert stats[2]['reused'] == 0
     if draft == '8':
         assert stats[0]['proposed'] > 0
+# Planning only emits one structured report and never waits on stdin.
+def plan(args, code=0, file=model):
+    proc = subprocess.run([lite, file, '--plan', *args], input=b'ignored prompt\n',
+                          capture_output=True, timeout=30)
+    assert proc.returncode == code, proc.stderr
+    report = json.loads(proc.stdout)
+    assert report['plan'] and report['admitted'] == (not code) and report['rc'] == code
+    return report
+
+
+for fmt, size in [('full', 163840), ('q8', 43520), ('q4', 82560), ('q4-raw', 23040)]:
+    budget = plan(['--ctx', '4096', '--kv', fmt])
+    assert budget['ctx'] == 128 and budget['kv_bytes'] == size
+    assert budget['model_bytes'] == model.stat().st_size
+    assert budget['host_required_bytes'] == (budget['model_bytes'] + budget['host_aux_bytes'] +
+                                             size + budget['tokenizer_peak_bytes'])
+    assert budget['gpu_status'] == 'not-requested' and budget['gpu_required_bytes'] == 0
+denied = plan(['--ram-mib', '1'], code=6)
+assert denied['host_required_bytes'] > 1048576
+actual = subprocess.run([lite, model, '--ram-mib', '1', prompt],
+                        capture_output=True, timeout=30)
+assert actual.returncode == 6 and not actual.stdout
+assert json.loads(actual.stderr.splitlines()[0]) == denied
+allowed = plan(['--ram-mib', '64'])
+actual = subprocess.run([lite, model, '--ram-mib', '64', '--tokens', '20', '--ids', prompt],
+                        capture_output=True, timeout=30, check=True)
+assert actual.stdout.decode().strip() == expected
+assert json.loads(actual.stderr.splitlines()[0]) == allowed
+# CPU-only build can budget the exact GPU upload but never admit it.
+gpu_one = plan(['--gpu-layers', '1'], code=4)
+gpu_all = plan(['--gpu-layers', '100'], code=4)
+assert gpu_one['gpu_status'] == gpu_all['gpu_status'] == 'not-built'
+assert gpu_one['gpu_layers'] == 1 and gpu_all['gpu_layers'] == 5
+assert gpu_all['gpu_weight_bytes'] == 1037312 and gpu_all['gpu_scratch_bytes'] == 4096
+assert gpu_all['gpu_required_bytes'] == gpu_all['gpu_weight_bytes'] + gpu_all['gpu_scratch_bytes']
+assert gpu_all['gpu_weight_bytes'] > gpu_one['gpu_weight_bytes'] > 0
+assert gpu_all['gpu_free_bytes'] == 0
+print('memory planning and explicit admission passed')
 run(lite, ['--ctx', '16'], code=3)
 run(lite, ['--draft', '9'], code=1)
 run(lite, ['--chat'], code=2)
@@ -79,6 +117,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for cut in (0, 20, 200, 4096, len(raw)//2):
         path.write_bytes(raw[:cut])
         run(lite, [], file=path, code=2)
+        plan([], file=path, code=2)
     key = b'llama.context_length'
     start = raw.index(key) + len(key) + 4
     assert int.from_bytes(raw[start:start+4], 'little') == 128

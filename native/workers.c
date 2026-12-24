@@ -101,6 +101,7 @@ unsigned lite_auto_threads(unsigned dim) {
 #endif
     return n<2 ? 1 : n>4 ? 4 : (unsigned)n;
 }
+size_t lite_team_bytes(unsigned n) { return n>1 ? sizeof(struct team) : 0; }
 struct team *lite_team(unsigned n) {
     if (n<2 || n>64) return NULL;
     struct team *t=calloc(1,sizeof *t);

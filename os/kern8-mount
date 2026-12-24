@@ -1,0 +1,9 @@
+#!/bin/sh
+# Explicit operator action only; no scanning or writing to local disks.
+set -eu
+if [ "$#" -ne 1 ]; then echo 'Usage: kern8-mount /dev/DEVICE' >&2; exit 2; fi
+case "$1" in /dev/*) ;; *) echo 'Block device required' >&2; exit 2;; esac
+[ -b "$1" ] || { echo 'Block device missing; use kern8-drivers then inspect /proc/partitions' >&2; exit 2; }
+# Only vfat for this preview, no journal replay, disable device and executable use.
+modprobe vfat
+mount -t vfat -o ro,nosuid,nodev,noexec "$1" /models

@@ -34,6 +34,8 @@ typedef struct {
 } lite;
 unsigned lite_auto_threads(unsigned dim);
 struct team *lite_team(unsigned count);
+size_t lite_team_bytes(unsigned count);
+uint64_t lite_tokenizer_peak(void);
 void lite_join(struct team *t);
 void lite_project(struct team *t,const matrix *w,const float *x,float *out);
 int lite_read(lite *m,const char *path);
@@ -49,6 +51,7 @@ int lite_vocab(lite *m);
 #ifdef __cplusplus
 extern "C" {
 #endif
+int k8_gpu_probe(k8n_memory *report);
 void *k8_gpu_new(unsigned max_dim);
 int k8_gpu_upload(void *g,matrix *m);
 int k8_gpu_mul(void *g,const matrix *m,const float *x,float *y);

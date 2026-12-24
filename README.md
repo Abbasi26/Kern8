@@ -4,6 +4,8 @@
 
 [Modelltests für 8 GB RAM und VRAM, Colibrì und Windows-Anleitung](docs/ENGINE-LAB.md) · [Testskript](scripts/engine_lab.py)
 
+[Kern8 OS: offline bootfähige CPU-Preview](docs/OS.md) · [Kern8 Native: Speicherplanung und Budgetkontrolle](docs/NATIVE.md#speicherplan-vor-dem-start-kern8-native--lite)
+
 ## Direkt ohne Modellserver
 
 [Selbsttest im entpackten Paket](docs/NATIVE.md#selbsttest-im-entpackten-paket) · **[Anleitung, Pakete und Messungen](docs/NATIVE.md)** · [Builds für Windows und Linux](https://github.com/Abbasi26/Kern8/actions/workflows/native.yml?query=branch%3Amain+is%3Asuccess)

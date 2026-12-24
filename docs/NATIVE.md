@@ -100,6 +100,31 @@ make k8native libk8native.so
 - --draft 1 bis 8 sucht lokale Wiederholungen und verifiziert Vorschläge per Modell. Drei Fehlschläge hintereinander stoppen die Suche. Lite wertet die Gruppe seriell aus. Bei libllama können Batch-Rundungen Entscheidungen beeinflussen. --tune vergleicht auf dem ersten Prompt nach einem Warmlauf je zwei Versuche mit und ohne vier Vorschläge für höchstens 32 Tokens. Nur bei identischen IDs und über 5 Prozent Zeitgewinn bleibt die Vorschau aktiv. Standard ist aus.
 - [C-API](../include/k8_engine.h) und [Beispiel](../tests/test_decoder.c). Größe der Konfiguration und Statistik setzen. Callbacks dürfen die Instanz nicht erneut aufrufen. UTF-8 kann über mehrere Stücke verteilt sein. Abbruch über Callback verwirft den Kontext. Bei der Promptverarbeitung prüft Lite nach jedem Token auf Abbruch. Die libllama-Anbindung arbeitet in Gruppen von bis zu 256 Tokens. Fehlercodes 1 bis 6 stehen für Parameter, Modell, Kontext, Backend, Abbruch und KV-Budget. Beide Bibliotheken exportieren dieselben Symbole, daher pro Anwendung eine auswählen.
 
+## Speicherplan vor dem Start (Kern8 Native / Lite)
+
+Für die eigene C17-Engine stehen ein reiner Planungsmodus und eine optionale Budgetprüfung beim tatsächlichen Start bereit. Sie sind getrennt von der bisherigen KV-Grenze `--kv-mib`.
+
+~~~sh
+./k8lite model.gguf --plan --ctx 2048 --threads 4 --ram-mib 6144
+./k8lite model.gguf --ctx 2048 --threads 4 --ram-mib 6144 --tokens 32 "Once upon"
+./k8lite-cuda model.gguf --plan --ctx 2048 --gpu-layers 8 --ram-mib 6144 --vram-mib 6656
+~~~
+
+Die MiB-Werte sind Beispielbudgets mit Spielraum für Betriebssystem und Laufzeit auf einer 8-GiB-RAM/8-GiB-VRAM-Maschine, keine gemessenen freien Reserven auf einer RTX 2070. Ohne Angabe oder bei 0 gilt kein explizites Budget in der jeweiligen Speicherdomäne.
+
+- `--plan` liest die GGUF-Metadaten und gibt einmal JSON auf stdout aus, ohne Prompt, KV-Allokation, Worker-Start oder Tensor-Upload. Ein erfolgreicher Plan validiert auch die Vokabularstruktur.
+- `host_required_bytes` = vollständige Größe der gemappten Modelldatei + exakter geplanter KV-Nutzspeicher + explizite Hilfspuffer (Engine, Vokabular, Schichttabelle, Decoder, Tokenhistorie und Worker-Verwaltung) + maximaler temporärer Tokenizer-Puffer bei der zulässigen Eingabegröße. Die vollständige Modelldatei bleibt auch bei GPU-Auslagerung eingerechnet. Die Planung behandelt den sehr großen Tokenizer-Puffer konservativ.
+- Das ist eine Obergrenze für die genannten, explizit modellierten Nutzdaten, **kein** RSS-Messwert und keine komplette Prozess- oder Systemgrenze: Thread-Stacks, Seitengrößen, Heap-/Treiber-Overhead, Bibliotheken, CLI-Eingabepuffer und konkurrierende Anwendungen sind nicht enthalten. Für diese immer zusätzlichen Spielraum lassen.
+- `gpu_required_bytes` zählt den Ausgabekopf, sieben Projektionsmatrizen pro effektiv gewählter Schicht und zwei GPU-Aktivierungspuffer. Der KV-Cache bleibt auf der CPU. Bei GPU-Anforderung ohne CUDA-Build ist der Bedarf berechenbar, aber der Plan gibt Fehler 4 und `gpu_status: "not-built"` zurück, niemals einen scheinbaren GPU-Erfolg.
+- Der CUDA-Build fragt den aktuellen CUDA-Device, dessen Compute Capability, die Verfügbarkeit des kompilierten Projektionskernels sowie den freien Gerätespeicher ab. `gpu_free_bytes` ist eine Momentaufnahme. Fehlende Laufzeit oder fehlendes Kernel-Image ergeben Fehler 4; zu wenig Gerätebudget bzw. freier VRAM ergibt 6. Auch `available` ist noch kein Test der tatsächlichen Inferenzqualität oder -geschwindigkeit.
+- Ein festes KV-Format muss sowohl das KV- als auch das RAM-Budget erfüllen. Im Auto-Modus wird die erste passende Variante aus full, q8 und q4-window gewählt, einschließlich der gesamten Q4-Rollback-Reserve. Bei Ablehnung beschreibt der Plan, soweit möglich, die kleinste geprüfte Cache-Variante. Der Kontext wird nicht heimlich verkleinert; die Trainingsgrenze gilt weiterhin. Fehler 6 beendet den Start vor KV-Allokation und GPU-Upload.
+- Bei normaler Generierung mit explizitem Budget erscheint derselbe Plan zusätzlich auf stderr (vor den bisherigen Statistikzeilen). Ohne neue Optionen bleibt die übliche CLI-Ausgabe unverändert. Ein erfolgreiches Preflight-Ergebnis ist wegen möglicher Änderungen der Speicherbelegung keine Garantie, dass spätere Allokationen gelingen.
+
+Die ABI-1-Erweiterungen [`k8n_plan` und `k8n_open_limited`](../include/k8_engine.h) verlangen bei neuen Strukturen das korrekte `size`-Feld. Limits in der C-Schnittstelle sind Bytes. Die alte API `k8n_open` ist unverändert. Der libllama-Wrapper `k8native` meldet für diese beiden neuen APIs explizit Fehler 4, weil externe Allokationen aktuell nicht ausreichend modelliert sind; seine bisherige Ausführung bleibt möglich.
+
+EwokOS/KUDA ist ein möglicher Forschungszweig, kein verfügbarer Turing-PC-Treiber: [Hardware-Matrix](https://github.com/MisaZhu/ewokos.hardwares#platform-support-matrix). Der erste echte CUDA-Hardwaretest muss auf einem unterstützten Gerät wie der RTX 2070 (SM 7.5) mit passendem CUDA-Build die Speicherpläne, gemessenen RAM/VRAM-Spitzen und Tokenparität gegen CPU vergleichen. Keine Übernahme eines fremden Treibers oder Zusage einer bestimmten GPU-Architektur.
+
+
 ## Experimentelle GPU-Ausführung
 
 Mit CUDA 12.8 unter Linux `make k8lite-cuda CUDA_ARCH=sm_75` bauen und z. B. `./k8lite-cuda model.gguf --gpu-layers 2 --tokens 32 "Once upon"` aufrufen. Bei positivem Wert bleiben der Ausgabekopf und die Matrizen der letzten gewählten Schichten auf der GPU. Die Projektionen lesen komprimierte Gewichte direkt. Attention, KV und Normalisierung bleiben auf der CPU. Kopien der Aktivierungen pro Projektion können den Vorteil aufheben. CI prüft die Kompilierung. Messungen und numerische Validierung auf einer RTX 2070 stehen aus.

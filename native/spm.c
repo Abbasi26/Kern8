@@ -65,6 +65,10 @@ static pair pop(pair *heap,unsigned *len) {
     heap[i]=last;
     return first;
 }
+uint64_t lite_tokenizer_peak(void) {
+    const uint64_t bytes=1048576; /* k8n_tokenize maximum input bytes */
+    return (bytes+1)*3+(bytes+2)*sizeof(symbol)+(2*bytes+4)*sizeof(pair);
+}
 int engine_tokens(k8n_engine *e,const char *in,int chat,int32_t *ids,uint32_t cap,uint32_t *n) {
     if (chat) return K8N_MODEL;
     lite *m=e->state;

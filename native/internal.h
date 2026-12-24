@@ -10,6 +10,10 @@ struct k8n_engine {
     int32_t *history;
     uint32_t filled, prefill_chunk;
     void *state;
+    /* Internal only, preserving public ABI 1. */
+    k8n_limits limits;
+    k8n_memory memory;
+    unsigned plan_only, limited;
 };
 int engine_start(k8n_engine *e, const char *file);
 void engine_stop(k8n_engine *e);

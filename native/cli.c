@@ -29,6 +29,7 @@ static int usage(void) {
     fputs("Usage: k8native|k8lite MODEL.gguf [options] [PROMPT ...]\n"
           "  --ctx N --tokens N --threads N --gpu-layers N --draft 0..8\n"
           "  --kv auto|full|q8|q4|q4-raw --kv-mib N --chat|--chatml --ids --cold --tune\n"
+          "  Lite only: --plan --ram-mib N --vram-mib N (0 = uncapped)\n"
           "  -- ends options. Without prompts, read one independent prompt per line.\n",stderr);
     return 2;
 }
@@ -68,14 +69,35 @@ static int tune(k8n_engine *e,const int32_t *ids,unsigned n,unsigned limit) {
     k8n_reset(e);
     return 0;
 }
+static void print_plan(FILE *dest,const k8n_memory *p,int rc) {
+    const char *status=p->gpu_status==K8N_GPU_AVAILABLE?"available":
+        p->gpu_status==K8N_GPU_UNAVAILABLE?"not-verified":
+        p->gpu_status==K8N_GPU_NOT_BUILT?"not-built":"not-requested";
+    fprintf(dest,"{\"plan\":true,\"admitted\":%s,\"rc\":%d,"
+        "\"ctx\":%u,\"kv\":%u,\"threads\":%u,\"gpu_layers\":%u,"
+        "\"gpu_status\":\"%s\",\"gpu_cc_major\":%u,\"gpu_cc_minor\":%u,"
+        "\"model_bytes\":%" PRIu64 ",\"kv_bytes\":%" PRIu64 ",\"host_aux_bytes\":%" PRIu64 ","
+        "\"tokenizer_peak_bytes\":%" PRIu64 ",\"host_required_bytes\":%" PRIu64 ","
+        "\"gpu_weight_bytes\":%" PRIu64 ",\"gpu_scratch_bytes\":%" PRIu64 ","
+        "\"gpu_required_bytes\":%" PRIu64 ",\"gpu_free_bytes\":%" PRIu64 "}\n",
+        rc?"false":"true",rc,p->context,p->kv,p->threads,p->gpu_layers,status,
+        p->gpu_major,p->gpu_minor,p->model_bytes,p->kv_bytes,p->host_aux_bytes,
+        p->tokenizer_peak_bytes,p->host_required_bytes,p->gpu_weight_bytes,p->gpu_scratch_bytes,
+        p->gpu_required_bytes,p->gpu_free_bytes);
+}
 static int run_cli(int argc,char **argv) {
     if (argc<2) return usage();
     k8n_config cfg={sizeof(k8n_config),4096,0,0,K8N_AUTO,0,0};
+    k8n_limits limits={sizeof limits,0,0};
+    k8n_memory memory={0};
+    memory.size=sizeof memory;
     unsigned limit=64;
+    int plan=0,limited=0;
     int i=2,chat=0,as_ids=0,cold=0,calibrate=0;
     for (;i<argc && argv[i][0]=='-';++i) {
         const char *opt=argv[i];
         if (!strcmp(opt,"--")) {++i;break;}
+        if (!strcmp(opt,"--plan")) {plan=1;continue;}
         if (!strcmp(opt,"--chat")) {chat=1;continue;}
         if (!strcmp(opt,"--chatml")) {chat=2;continue;}
         if (!strcmp(opt,"--ids")) {as_ids=1;continue;}
@@ -100,15 +122,23 @@ static int run_cli(int argc,char **argv) {
         else if (!strcmp(opt,"--gpu-layers")) cfg.gpu_layers=val;
         else if (!strcmp(opt,"--kv-mib")) cfg.kv_mib=val;
         else if (!strcmp(opt,"--draft")) cfg.draft=val;
+        else if (!strcmp(opt,"--ram-mib")) {limits.ram_bytes=(uint64_t)val<<20;limited=1;}
+        else if (!strcmp(opt,"--vram-mib")) {limits.vram_bytes=(uint64_t)val<<20;limited=1;}
         else return usage();
     }
-    if (!limit || limit>131072) return usage();
+    if (!limit || limit>131072 || (plan && i!=argc)) return usage();
 #ifdef _WIN32
     _setmode(_fileno(stdout),_O_BINARY);
 #endif
     signal(SIGINT,interrupt);
     k8n_engine *e=NULL;
-    int rc=k8n_open(argv[1],&cfg,&e);
+    if (plan) {
+        int rc=k8n_plan(argv[1],&cfg,&limits,&memory);
+        print_plan(stdout,&memory,rc);
+        return rc;
+    }
+    int rc=limited ? k8n_open_limited(argv[1],&cfg,&limits,&memory,&e) : k8n_open(argv[1],&cfg,&e);
+    if (limited) print_plan(stderr,&memory,rc);
     if (rc) {fprintf(stderr,"Kern8 open failed (%d)\n",rc);return rc;}
     k8n_info info;
     k8n_describe(e,&info);
