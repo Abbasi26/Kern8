@@ -26,22 +26,49 @@ static void footprint(k8n_engine *e,lite *m,unsigned n) {
         (uint64_t)(6*m->dim+2*m->ff+m->vocab)*sizeof(float)+
         (uint64_t)p->context*sizeof(int32_t)+lite_team_bytes(n);
     p->tokenizer_peak_bytes=lite_tokenizer_peak();
-    p->gpu_layers=e->cfg.gpu_layers<m->depth?e->cfg.gpu_layers:m->depth;
-    if (p->gpu_layers) {
-        p->gpu_weight_bytes=matrix_bytes(&m->output);
-        for (unsigned i=0;i<p->gpu_layers;++i) {
-            layer *b=&m->blocks[m->depth-i-1];
-            p->gpu_weight_bytes+=matrix_bytes(&b->q)+matrix_bytes(&b->k)+matrix_bytes(&b->v)+
-                matrix_bytes(&b->o)+matrix_bytes(&b->up)+matrix_bytes(&b->gate)+matrix_bytes(&b->down);
-        }
-        p->gpu_scratch_bytes=(uint64_t)max_vector(m)*sizeof(float)*2;
-        p->gpu_required_bytes=p->gpu_weight_bytes+p->gpu_scratch_bytes;
-#ifdef K8_CUDA
-        p->gpu_status=K8N_GPU_UNAVAILABLE;
-#else
-        p->gpu_status=K8N_GPU_NOT_BUILT;
-#endif
+}
+/* The GPU owns the output head, the selected suffix, and two activation vectors.
+   A zero-layer plan needs none of these. No CUDA allocations occur here. */
+static void gpu_footprint(k8n_memory *p,lite *m,unsigned layers) {
+    p->gpu_layers=layers;
+    p->gpu_weight_bytes=p->gpu_scratch_bytes=p->gpu_required_bytes=0;
+    if (!layers) return;
+    p->gpu_weight_bytes=matrix_bytes(&m->output);
+    for (unsigned i=0;i<layers;++i) {
+        layer *b=&m->blocks[m->depth-i-1];
+        p->gpu_weight_bytes+=matrix_bytes(&b->q)+matrix_bytes(&b->k)+matrix_bytes(&b->v)+
+            matrix_bytes(&b->o)+matrix_bytes(&b->up)+matrix_bytes(&b->gate)+matrix_bytes(&b->down);
     }
+    p->gpu_scratch_bytes=(uint64_t)max_vector(m)*sizeof(float)*2;
+    p->gpu_required_bytes=p->gpu_weight_bytes+p->gpu_scratch_bytes;
+}
+static void gpu_status_requested(k8n_memory *p) {
+#ifdef K8_CUDA
+    p->gpu_status=K8N_GPU_UNAVAILABLE;
+#else
+    p->gpu_status=K8N_GPU_NOT_BUILT;
+#endif
+}
+/* Explicit cap bounds payload. With a verified device, reserve 64 MiB from
+   observed free VRAM for allocation granularity and driver overhead. */
+static int auto_gpu(k8n_engine *e,lite *m) {
+    k8n_memory *p=&e->memory;
+    gpu_status_requested(p);
+    uint64_t cap=e->limits.vram_bytes;
+    int verified=0;
+#ifdef K8_CUDA
+    verified=k8_gpu_probe(p);
+    if (verified) cap=lite_auto_gpu_budget(cap,p->gpu_free_bytes);
+#endif
+    /* Without a device, report only the hypothetical candidate under an
+       explicitly supplied cap (if any), never admit execution. */
+    for (unsigned n=m->depth;n;--n) {
+        gpu_footprint(p,m,n);
+        if (p->gpu_required_bytes<=cap) break;
+    }
+    if (p->gpu_required_bytes>cap) gpu_footprint(p,m,0);
+    if (!verified) return K8N_BACKEND;
+    return p->gpu_layers?K8N_OK:K8N_BUDGET;
 }
 static void cache_layout(lite *m,unsigned ctx,unsigned fmt,size_t *row,size_t *hot,size_t *layer) {
     *hot=0;
@@ -95,12 +122,20 @@ int engine_start(k8n_engine *e,const char *file) {
     e->info.vocab=m->vocab;
     unsigned n=e->cfg.threads ? e->cfg.threads : lite_auto_threads(m->dim);
     footprint(e,m,n);
+    int automatic=e->cfg.gpu_layers==K8N_GPU_LAYERS_AUTO;
+    if (!automatic && e->cfg.gpu_layers) {
+        gpu_footprint(&e->memory,m,e->cfg.gpu_layers<m->depth?e->cfg.gpu_layers:m->depth);
+        gpu_status_requested(&e->memory);
+    }
     int rc=admit_cache(e,m);
     if (rc) return rc;
     if (e->limits.vram_bytes && e->memory.gpu_required_bytes>e->limits.vram_bytes)
         return K8N_BUDGET;
     if (!lite_vocab(m)) return K8N_MODEL;
-    if (e->memory.gpu_layers) {
+    if (automatic) {
+        rc=auto_gpu(e,m);
+        if (rc) return rc;
+    } else if (e->memory.gpu_layers) {
 #ifdef K8_CUDA
         if (!k8_gpu_probe(&e->memory)) return K8N_BACKEND;
         if (e->memory.gpu_required_bytes>e->memory.gpu_free_bytes) return K8N_BUDGET;

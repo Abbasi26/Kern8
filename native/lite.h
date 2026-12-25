@@ -32,6 +32,12 @@ typedef struct {
     struct team *team;
     void *gpu;
 } lite;
+/* Pure policy: explicit payload cap (0 = no cap), measured free bytes. */
+static inline uint64_t lite_auto_gpu_budget(uint64_t cap,uint64_t free_bytes) {
+    uint64_t reserve=64ull<<20;
+    uint64_t available=free_bytes>reserve?free_bytes-reserve:0;
+    return cap && cap<available?cap:available;
+}
 unsigned lite_auto_threads(unsigned dim);
 struct team *lite_team(unsigned count);
 size_t lite_team_bytes(unsigned count);

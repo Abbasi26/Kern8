@@ -54,7 +54,7 @@ static int open_impl(const char *model,const k8n_config *cfg,const k8n_limits *l
     }
     if (!model || !*model || !cfg || cfg->size!=sizeof *cfg ||
         cfg->context<8 || cfg->context>131072 || cfg->threads>256 ||
-        cfg->kv>K8N_Q4_RAW || cfg->draft>K8N_LOOKAHEAD || cfg->gpu_layers>4096 ||
+        cfg->kv>K8N_Q4_RAW || cfg->draft>K8N_LOOKAHEAD || (cfg->gpu_layers>4096 && !(limited && cfg->gpu_layers==K8N_GPU_LAYERS_AUTO)) ||
         (limits && limits->size!=sizeof *limits))
         return K8N_INVALID;
     k8n_engine *e=calloc(1,sizeof *e);

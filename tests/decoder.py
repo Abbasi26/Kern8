@@ -99,6 +99,15 @@ assert gpu_all['gpu_weight_bytes'] == 1037312 and gpu_all['gpu_scratch_bytes'] =
 assert gpu_all['gpu_required_bytes'] == gpu_all['gpu_weight_bytes'] + gpu_all['gpu_scratch_bytes']
 assert gpu_all['gpu_weight_bytes'] > gpu_one['gpu_weight_bytes'] > 0
 assert gpu_all['gpu_free_bytes'] == 0
+auto = plan(['--gpu-layers', 'auto', '--vram-mib', '1'], code=4)
+assert auto == gpu_all # Hypothetical fit only; CPU build still refuses.
+unknown = plan(['--gpu-layers', 'auto'], code=4)
+assert unknown['gpu_status'] == 'not-built' and not unknown['gpu_layers']
+assert not unknown['gpu_required_bytes'] and not unknown['gpu_free_bytes']
+actual = subprocess.run([lite, model, '--gpu-layers', 'auto', '--vram-mib', '1', prompt],
+                        capture_output=True, timeout=30)
+assert actual.returncode == 4 and not actual.stdout
+assert json.loads(actual.stderr.splitlines()[0]) == auto
 print('memory planning and explicit admission passed')
 run(lite, ['--ctx', '16'], code=3)
 run(lite, ['--draft', '9'], code=1)

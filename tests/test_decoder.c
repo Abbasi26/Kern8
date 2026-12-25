@@ -3,6 +3,14 @@
 #include <stdio.h>
 
 static void check_rows(void) {
+    const uint64_t reserve=64ull<<20;
+    assert(lite_auto_gpu_budget(0,0)==0);
+    assert(lite_auto_gpu_budget(100,reserve-1)==0);
+    assert(lite_auto_gpu_budget(100,reserve)==0);
+    assert(lite_auto_gpu_budget(0,reserve+1)==1);
+    assert(lite_auto_gpu_budget(90,reserve+100)==90);
+    assert(lite_auto_gpu_budget(100,reserve+100)==100);
+    assert(lite_auto_gpu_budget(101,reserve+100)==100);
     unsigned char raw[128]={0};
     float x[32],y[32],sum=0;
     for (unsigned i=0;i<32;++i) x[i]=(int)i-16;
@@ -78,6 +86,26 @@ int main(int argc,char **argv) {
     limits.ram_bytes=0;limits.vram_bytes=1;
     cfg.gpu_layers=1;
     assert(k8n_plan(argv[1],&cfg,&limits,&report)==K8N_BUDGET && report.gpu_required_bytes>1);
+    uint64_t one=report.gpu_required_bytes;
+    cfg.gpu_layers=2;
+    limits.vram_bytes=1;
+    assert(k8n_plan(argv[1],&cfg,&limits,&report)==K8N_BUDGET);
+    uint64_t two=report.gpu_required_bytes;
+    assert(two>one);
+    cfg.gpu_layers=K8N_GPU_LAYERS_AUTO;
+    limits.vram_bytes=one-1;
+    assert(k8n_plan(argv[1],&cfg,&limits,&report)==K8N_BACKEND &&
+        report.gpu_status==K8N_GPU_NOT_BUILT && report.gpu_layers==0 && !report.gpu_required_bytes);
+    limits.vram_bytes=one;
+    assert(k8n_plan(argv[1],&cfg,&limits,&report)==K8N_BACKEND &&
+        report.gpu_layers==1 && report.gpu_required_bytes==one);
+    limits.vram_bytes=two-1;
+    assert(k8n_plan(argv[1],&cfg,&limits,&report)==K8N_BACKEND &&
+        report.gpu_layers==1 && report.gpu_required_bytes==one);
+    limits.vram_bytes=two;
+    assert(k8n_open_limited(argv[1],&cfg,&limits,&report,&engine)==K8N_BACKEND &&
+        !engine && report.gpu_layers==2 && report.gpu_required_bytes==two);
+    assert(k8n_open(argv[1],&cfg,&engine)==K8N_INVALID && !engine);
     cfg.gpu_layers=0;limits.vram_bytes=0;
     limits.size=0;
     assert(k8n_plan(argv[1],&cfg,&limits,&report)==K8N_INVALID);

@@ -27,7 +27,7 @@ static unsigned number(const char *s) {
 }
 static int usage(void) {
     fputs("Usage: k8native|k8lite MODEL.gguf [options] [PROMPT ...]\n"
-          "  --ctx N --tokens N --threads N --gpu-layers N --draft 0..8\n"
+          "  --ctx N --tokens N --threads N --gpu-layers N|auto --draft 0..8\n"
           "  --kv auto|full|q8|q4|q4-raw --kv-mib N --chat|--chatml --ids --cold --tune\n"
           "  Lite only: --plan --ram-mib N --vram-mib N (0 = uncapped)\n"
           "  -- ends options. Without prompts, read one independent prompt per line.\n",stderr);
@@ -113,6 +113,9 @@ static int run_cli(int argc,char **argv) {
             else if (!strcmp(arg,"auto")) cfg.kv=K8N_AUTO;
             else return usage();
             continue;
+        }
+        if (!strcmp(opt,"--gpu-layers") && !strcmp(arg,"auto")) {
+            cfg.gpu_layers=K8N_GPU_LAYERS_AUTO;limited=1;continue;
         }
         unsigned val=number(arg);
         if (val==UINT32_MAX) return usage();
