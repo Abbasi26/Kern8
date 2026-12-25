@@ -28,7 +28,7 @@ def media_digest(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
-def check_media(direct, boot, fixture):
+def check_media(direct, boot, fixture, fs):
     """Test the real offline console with a writable virtual disk; require ro mount."""
     digest = '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b'
     if media_digest(fixture) != digest:
@@ -37,8 +37,19 @@ def check_media(direct, boot, fixture):
         image = Path(name) / 'media.img'
         with image.open('xb') as f:
             f.truncate(32 * 1024 * 1024)
-        sp.run(['mkfs.fat', '-F', '16', '-n', 'K8MODEL', str(image)], check=True)
-        sp.run(['mcopy', '-i', str(image), str(fixture), '::/tiny.gguf'], check=True)
+        if fs == 'vfat':
+            sp.run(['mkfs.fat', '-F', '16', '-n', 'K8MODEL', str(image)], check=True)
+            sp.run(['mcopy', '-i', str(image), str(fixture), '::/tiny.gguf'], check=True)
+        elif fs == 'ext4':
+            files = Path(name) / 'files'
+            files.mkdir()
+            shutil.copyfile(fixture, files/'tiny.gguf')
+            sp.run(['mkfs.ext4', '-q', '-F', '-d', str(files), str(image)], check=True)
+            # Force needs_recovery on an otherwise consistent test filesystem.
+            # A normal read-only mount can replay the journal/clear this flag.
+            sp.run(['debugfs', '-w', '-R', 'feature needs_recovery', str(image)], check=True)
+        else:
+            raise ValueError('unsupported test filesystem')
         before = media_digest(image)
         args = direct + ['-kernel', str(boot/'vmlinuz'), '-initrd', str(boot/'initrd.gz'),
                          '-append', 'quiet console=ttyS0,115200', '-drive',
@@ -59,10 +70,19 @@ def check_media(direct, boot, fixture):
                         output.extend(chunk)
             try:
                 wait(b'Offline local console;')
+                mount = 'kern8-mount /dev/vda' if fs == 'vfat' else 'kern8-mount --type ext4 /dev/vda'
+                wrong = 'ext4' if fs == 'vfat' else 'vfat'
                 guest.stdin.write(
-                    (f'kern8-drivers; kern8-mount /dev/vda && grep " /models " /proc/mounts && '
+                    (f'kern8-drivers; if kern8-mount --type unknown /dev/vda; then echo INVALID_TYPE_ACCEPTED; '
+                     f'else echo INVALID_TYPE_REFUSED; fi; '
+                     f'if kern8-mount --type {wrong} /dev/vda; then echo WRONG_TYPE_ACCEPTED; '
+                     f'else echo WRONG_TYPE_REFUSED; fi; '
+                     f'if grep -q " /models " /proc/mounts; then echo UNEXPECTED_MOUNT; poweroff -f; fi; '
+                     f'{mount} && grep " /models " /proc/mounts && '
                      f'kern8-run /models/tiny.gguf {digest} --ctx 128 --threads 1 --tokens 20 --ids '
-                     '"Once upon a time" && echo STORAGE_TEST_OK; poweroff -f\n').encode())
+                     '"Once upon a time" && echo STORAGE_TEST_OK; '
+                     f'if {mount}; then echo STACKED_MOUNT_ACCEPTED; else echo STACKED_MOUNT_REFUSED; fi; '
+                     'poweroff -f\n').encode())
                 guest.stdin.flush()
                 wait(b'Power down')
                 guest.wait(timeout=10)
@@ -75,13 +95,18 @@ def check_media(direct, boot, fixture):
                 log = output.decode('utf-8', 'replace')
                 print(log)
         lines = log.splitlines()
-        if (guest.returncode or 'STORAGE_TEST_OK' not in lines or
-            not any(line.startswith('/dev/vda /models vfat ro,') for line in lines) or
-            TOKENS not in log):
+        mounts = [line.split()[3].split(',') for line in lines
+                  if line.startswith(f'/dev/vda /models {fs} ')]
+        if (guest.returncode or not {'STORAGE_TEST_OK', 'INVALID_TYPE_REFUSED',
+            'WRONG_TYPE_REFUSED', 'STACKED_MOUNT_REFUSED'} <= set(lines) or
+            {'INVALID_TYPE_ACCEPTED', 'WRONG_TYPE_ACCEPTED', 'UNEXPECTED_MOUNT',
+             'STACKED_MOUNT_ACCEPTED'} & set(lines) or len(mounts) != 1 or
+            not {'ro', 'nosuid', 'nodev', 'noexec'} <= set(mounts[0]) or
+            (fs == 'ext4' and not {'noload', 'norecovery'} & set(mounts[0])) or TOKENS not in log):
             raise AssertionError('External media inference did not complete as expected')
         if media_digest(image) != before:
             raise AssertionError('External model media was modified')
-        print('Read-only external FAT media inference passed; SHA256 unchanged')
+        print(f'Read-only external {fs} media inference passed; SHA256 unchanged')
 
 
 def main():
@@ -90,7 +115,7 @@ def main():
     p.add_argument('--share',type=Path,help='Optional QEMU data directory')
     p.add_argument('--bios',type=Path,help='SeaBIOS binary for direct boot if not auto-discovered')
     p.add_argument('--uefi-image',type=Path,help='Optional image created with --selftest')
-    p.add_argument('--media-fixture', type=Path, help='Test external writable FAT image with pinned fixture, mounted read-only in guest')
+    p.add_argument('--media-fixture', type=Path, help='Test external writable FAT and ext4 images with pinned fixture, mounted read-only in guest; requires mkfs.fat, mcopy, mkfs.ext4 and debugfs')
     p.add_argument('--ovmf-code',type=Path); p.add_argument('--ovmf-vars',type=Path)
     a=p.parse_args()
     base=[a.qemu,'-m','256','-smp','2','-display','none','-vga','none','-serial','stdio','-monitor','none','-nic','none','-no-reboot']
@@ -105,7 +130,8 @@ def main():
             check(base+['-machine','q35,accel=tcg','-drive',f'if=pflash,format=raw,readonly=on,file={a.ovmf_code}',
                    '-drive',f'if=pflash,format=raw,file={var}','-drive',f'if=virtio,format=raw,readonly=on,file={a.uefi_image}'])
     if a.media_fixture:
-        check_media(direct, a.boot, a.media_fixture)
+        for fs in ('vfat', 'ext4'):
+            check_media(direct, a.boot, a.media_fixture, fs)
     print('Kern8 OS boot integration passed (CPU only)')
 
 if __name__=='__main__': main()
