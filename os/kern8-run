@@ -21,5 +21,34 @@ case "$available" in ''|*[!0-9]*) echo 'Cannot determine available RAM' >&2; exi
 [ "$available" -gt 64 ] || { echo 'Insufficient RAM for safe startup' >&2; exit 6; }
 budget=$((available - 64))
 [ "$budget" -le 1048576 ] || budget=1048576
-printf 'Kern8 OS default RAM payload budget: %s MiB\n' "$budget" >&2
+# Match the Native option prefix (not prompt text). On this boot profile the
+# operator may lower the modeled limit, never disable or raise it accidentally.
+# The separate native CLI remains unrestricted for deliberate expert use.
+check_budget() {
+  seen=0
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --) break ;;
+      --plan|--chat|--chatml|--ids|--cold|--tune) shift ;;
+      --ram-mib)
+        [ "$seen" -eq 0 ] && [ "$#" -ge 2 ] || {
+          echo 'Specify --ram-mib at most once with a positive integer' >&2; return 2;
+        }
+        seen=1
+        case "$2" in ''|0*|*[!0-9]*) echo 'Positive canonical RAM MiB required' >&2; return 2;; esac
+        [ "${#2}" -le 7 ] && [ "$2" -le "$budget" ] || {
+          echo 'Requested RAM budget exceeds available OS payload budget' >&2; return 6;
+        }
+        budget=$2
+        shift 2 ;;
+      --ctx|--tokens|--threads|--gpu-layers|--kv|--kv-mib|--draft|--vram-mib)
+        [ "$#" -ge 2 ] || return 2
+        shift 2 ;;
+      -*) echo 'Unknown decoder option' >&2; return 2 ;;
+      *) break ;;
+    esac
+  done
+}
+check_budget "$@"
+printf 'Kern8 OS effective RAM payload budget: %s MiB\n' "$budget" >&2
 exec /bin/k8lite "$model" --ctx 2048 --threads 4 --ram-mib "$budget" "$@"
