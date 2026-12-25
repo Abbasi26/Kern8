@@ -1,0 +1,63 @@
+#!/bin/sh
+# Explicit offline model copy into bounded RAM. Keep the source mounted until verification.
+set -eu
+usage() { echo 'Usage: kern8-stage [--max-mib N] /models/MODEL.gguf EXPECTED_SHA256' >&2; exit 2; }
+max=
+if [ "$#" -eq 4 ] && [ "$1" = --max-mib ]; then
+  max=$2; shift 2
+  case "$max" in ''|0*|*[!0-9]*) usage ;; esac
+  [ "${#max}" -le 7 ] && [ "$max" -le 1048576 ] || usage
+fi
+[ "$#" -eq 2 ] || usage
+case "$1" in /models/*) ;; *) usage ;; esac
+case "$1" in *[!a-zA-Z0-9_./\ -]*) usage ;; esac
+expected=$2
+case "$expected" in *[!0123456789abcdef]*) usage ;; esac
+[ "${#expected}" -eq 64 ] || usage
+# Only a deliberately mounted read-only model medium, never a path elsewhere.
+awk '$2=="/models" {n++; if (($3=="vfat" || $3=="ext4") && $4 ~ /(^|,)ro(,|$)/) ok=1} END{exit !(n==1 && ok)}' /proc/mounts ||
+  { echo 'Mount a trusted model medium read-only first' >&2; exit 2; }
+source=$(readlink -f "$1") || usage
+case "$source" in /models/*) ;; *) usage ;; esac
+case "$source" in *[!a-zA-Z0-9_./\ -]*) usage ;; esac
+[ -f "$source" ] || { echo 'Model file missing' >&2; exit 2; }
+size=$(stat -c %s "$source")
+case "$size" in ''|0|*[!0-9]*) usage ;; esac
+# Reserve a conservative second copy for the Native planner's full-model estimate
+# and 64 MiB OS headroom; staging is optional, not a way to increase total memory.
+available=$(awk '$1=="MemAvailable:" {print int($2/1024); exit}' /proc/meminfo)
+case "$available" in ''|*[!0-9]*) echo 'Cannot determine available RAM' >&2; exit 6;; esac
+[ "$available" -gt 64 ] || { echo 'Insufficient RAM for staging' >&2; exit 6; }
+[ "$available" -le 1048576 ] || available=1048576
+cap=$(((available - 64) * 1048576 / 2))
+if [ -n "$max" ] && [ "$((max * 1048576))" -lt "$cap" ]; then
+  cap=$((max * 1048576))
+fi
+[ "$size" -le "$cap" ] || { echo 'Model exceeds safe RAM staging budget' >&2; exit 6; }
+# A single explicit stage at a time; refuse all replacement and unexpected state.
+mkdir /run/kern8-stage.lock 2>/dev/null ||
+  { echo 'RAM model staging already active; inspect the lock before retrying' >&2; exit 2; }
+mounted=0
+cleanup() {
+  if [ "$mounted" -eq 1 ] && grep -q ' /ram-model ' /proc/mounts; then
+    umount /ram-model || echo 'Staging cleanup failed; inspect /ram-model and unmount explicitly' >&2
+  fi
+  rmdir /run/kern8-stage.lock || true
+}
+trap cleanup 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if grep -q ' /ram-model ' /proc/mounts || [ -n "$(ls -A /ram-model)" ]; then
+  echo 'RAM model already staged; explicitly unmount /ram-model first' >&2; exit 2
+fi
+mounted=1
+mount -t tmpfs -o "size=$size,mode=0700,nosuid,nodev,noexec" tmpfs /ram-model
+cp "$source" /ram-model/model.gguf
+actual=$(sha256sum /ram-model/model.gguf)
+[ "${actual%% *}" = "$expected" ] || { echo 'Staged model SHA256 mismatch' >&2; exit 3; }
+mount -o remount,ro,nosuid,nodev,noexec /ram-model
+# Leave the verified read-only tmpfs mounted; release only the lock.
+mounted=0
+echo 'Verified RAM model ready: /ram-model/model.gguf'
+echo 'You may now unmount /models; use kern8-run with the same SHA256.'

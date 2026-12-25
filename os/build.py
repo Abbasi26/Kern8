@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / 'os'
 FIXTURE_SHA = '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b'
 MODULES = 'xhci_pci ehci_pci usb_storage uas ahci nvme virtio_pci virtio_blk sd_mod crc32c_generic ext4 vfat nls_cp437 nls_ascii nls_iso8859_1'.split()
-APPLETS = 'sh awk cat grep mount umount modprobe sha256sum sed printf sync poweroff reboot ls sleep uname dmesg free'.split()
+APPLETS = 'sh awk cat grep mount umount modprobe sha256sum sed printf sync poweroff reboot ls sleep uname dmesg free cp stat readlink mkdir rmdir'.split()
 
 
 def digest(path):
@@ -102,11 +102,11 @@ def main():
     a.out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='kern8os-') as name:
         root=Path(name)
-        for d in ('bin','dev','proc','sys','run','tmp','models','fixture'):
+        for d in ('bin','dev','proc','sys','run','tmp','models','fixture','ram-model'):
             (root/d).mkdir(mode=0o755)
         shutil.copyfile(a.busybox,root/'bin/busybox'); (root/'bin/busybox').chmod(0o755)
         for app in APPLETS: (root/'bin'/app).symlink_to('busybox')
-        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest'):
+        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest','kern8-stage'):
             dest = root/name if name=='init' else root/'bin'/name
             shutil.copyfile(HERE/name,dest); dest.chmod(0o755)
         lite_sources=['cli.c','core.c','lite.c','gguf.c','spm.c','math.c','workers.c']
