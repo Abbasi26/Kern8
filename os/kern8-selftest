@@ -18,5 +18,28 @@ else
   [ "$?" -eq 6 ] || exit 1
   echo 'KERN8 OS RAM BUDGET REFUSED'
 fi
+# The low-memory appliance must not silently let an option bypass admission.
+if kern8-run /fixture/tiny.gguf "$expected" --ram-mib 1048576 --plan; then
+  echo 'Excessive RAM budget accepted' >&2; exit 1
+else
+  [ "$?" -eq 6 ] || exit 1
+fi
+for value in 0 00 +1 -1 junk; do
+  if kern8-run /fixture/tiny.gguf "$expected" --ram-mib "$value" --plan; then
+    echo 'Invalid RAM budget accepted' >&2; exit 1
+  else
+    [ "$?" -eq 2 ] || exit 1
+  fi
+done
+if kern8-run /fixture/tiny.gguf "$expected" --ram-mib 2 --ram-mib 3 --plan; then
+  echo 'Duplicate RAM budget accepted' >&2; exit 1
+else
+  [ "$?" -eq 2 ] || exit 1
+fi
+lower=$(kern8-run /fixture/tiny.gguf "$expected" --ram-mib 2 --ctx 128 --threads 1 --tokens 20 --ids 'Once upon a time')
+[ "$actual" = "$lower" ]
+# The option-looking prompt is data after the native end-of-options marker.
+kern8-run /fixture/tiny.gguf "$expected" --ctx 128 --tokens 1 --ids -- --ram-mib 0
+echo 'KERN8 OS RAM OVERRIDE GUARDED'
 # No network interface or writable disk is configured on the boot path.
 ! grep -q '^/dev/' /proc/mounts
