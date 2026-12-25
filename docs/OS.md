@@ -60,7 +60,7 @@ python3 os/test-boot.py ./kern8-boot --uefi-image ./kern8-test.img \
   --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd --media-fixture tiny.gguf
 ```
 
-Der kombinierte Test prüft direkten Kernelstart, UEFI-Start und optional zwei virtuelle, beschreibbare FAT- und ext4-Modellmedien (Host-Werkzeuge: mkfs.fat, mcopy, mkfs.ext4, debugfs), die im Gast nur lesend eingebunden werden. Die UEFI-Testvariante schaltet sich nach dem Test ab. Die Prüfung erwartet den Erfolgsmarker und die korrekte Tokenfolge; allein der VM-Exitcode beweist nichts. Der UEFI-Loader wird für diesen Test mit der Testkonfiguration erzeugt, nicht im regulären Image verändert.
+Der kombinierte Test prüft direkten Kernelstart, UEFI-Start und optional zwei virtuelle, beschreibbare FAT- und ext4-Modellmedien (Host-Werkzeuge: mkfs.fat, mcopy, mkfs.ext4, debugfs), die im Gast nur lesend eingebunden werden. Die UEFI-Testvariante schaltet sich nach dem Test ab. Die Prüfung erwartet den Erfolgsmarker und die korrekte Tokenfolge; allein der VM-Exitcode beweist nichts. Der UEFI-Loader wird für diesen Test mit der Testkonfiguration erzeugt, nicht im regulären Image verändert. Beim Verpacken werden alle fünf Bootdateien gegen die beim Build erzeugte SHA256SUMS geprüft; die tatsächlich in FAT kopierten Dateien werden zurückgelesen und erneut geprüft. Für den Selbsttest wird ausschließlich die verifizierte Loader-Konfiguration gezielt angepasst. Das schützt vor versehentlich beschädigten Build-Dateien, nicht vor manipulierten Prüfsummen oder einem unautorisierten Bootloader.
 
 ## Verifizierter Preview-Stand (25.12.2026)
 

@@ -176,6 +176,21 @@ def main():
     if a.bios: direct+=['-bios',str(a.bios)]
     check(direct+['-kernel',str(a.boot/'vmlinuz'),'-initrd',str(a.boot/'initrd.gz'),'-append','quiet console=ttyS0,115200 kern8.selftest=1'])
     if a.uefi_image:
+        # A corrupt built input must fail before an image is created.
+        with tempfile.TemporaryDirectory(prefix='kern8-test-uefi-') as name:
+            corrupt = Path(name)/'corrupt'
+            shutil.copytree(a.boot, corrupt)
+            script = str(Path(__file__).with_name('uefi-image.py'))
+            for rel in ('initrd.gz', 'loader/entries/kern8.conf'):
+                bad = Path(name)/'bad.img'
+                original = (corrupt/rel).read_bytes()
+                (corrupt/rel).write_bytes(original+b'corrupt')
+                failed = sp.run([sys.executable, script, str(corrupt), str(bad),
+                                 '--size-mib', '64', '--selftest'], capture_output=True)
+                if not failed.returncode or bad.exists() or b'UEFI input checksum mismatch' not in failed.stderr:
+                    raise AssertionError(f'Corrupt UEFI input accepted: {rel}')
+                (corrupt/rel).write_bytes(original)
+            print('UEFI staging checks passed (corrupt initrd and loader refused)')
         if not (a.ovmf_code and a.ovmf_vars): p.error('--uefi-image requires matching --ovmf-code and --ovmf-vars')
         with tempfile.TemporaryDirectory() as d:
             var=Path(d)/'vars.fd'; shutil.copyfile(a.ovmf_vars,var)

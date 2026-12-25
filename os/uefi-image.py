@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pack locally built Kern8 UEFI files into a new GPT disk image, never a device."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -14,6 +15,27 @@ def run(*args, **kw):
     return sp.run([str(x) for x in args],check=True,**kw)
 
 
+def digest(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def verify_inputs(boot, required):
+    expected = {}
+    for line in (boot/'SHA256SUMS').read_text(encoding='ascii').splitlines():
+        checksum, sep, name = line.partition('  ')
+        if name in required:
+            if not sep or name in expected or len(checksum) != 64:
+                raise ValueError('invalid or duplicate UEFI input checksum')
+            expected[name] = checksum
+    if set(expected) != set(required):
+        raise ValueError('missing UEFI input checksums')
+    for name in required:
+        if digest(boot/name) != expected[name]:
+            raise ValueError(f'UEFI input checksum mismatch: {name}')
+    return expected
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('boot',type=Path); p.add_argument('image',type=Path)
@@ -24,6 +46,10 @@ def main():
     required=['vmlinuz','initrd.gz','EFI/BOOT/BOOTX64.EFI','loader/loader.conf','loader/entries/kern8.conf']
     if any(not (a.boot/f).is_file() for f in required): p.error('build UEFI files with os/build.py --efi first')
     if a.image.exists() or a.image.is_symlink(): p.error('image must not exist')
+    try:
+        expected = verify_inputs(a.boot, required)
+    except (OSError, ValueError) as error:
+        p.error(str(error))
     start=2048; count=a.size_mib*MIB//SECTOR
     # An exclusively created ordinary file; no privileged/device writes.
     with tempfile.TemporaryDirectory(prefix='kern8esp-') as name:
@@ -36,11 +62,20 @@ def main():
             src=a.boot/rel
             if a.selftest and rel.startswith('loader/'):
                 src=work/Path(rel).name
-                content=(a.boot/rel).read_text()
+                raw=(a.boot/rel).read_bytes()
+                if hashlib.sha256(raw).hexdigest() != expected[rel]:
+                    p.error(f'UEFI input changed: {rel}')
+                content=raw.decode('ascii')
                 if rel.endswith('kern8.conf'): content=content.replace('options ','options quiet kern8.selftest=1 ')
                 else: content=content.replace('timeout 3','timeout 0')
-                src.write_text(content)
+                src.write_text(content, encoding='ascii')
+                expected[rel] = digest(src)
             run('mcopy','-i',esp,src,'::/'+rel)
+            # Read back from FAT; verify what will actually be booted.
+            copied=work/'copied'
+            run('mcopy','-o','-i',esp,'::/'+rel,copied)
+            if digest(copied) != expected[rel]:
+                p.error(f'UEFI copied checksum mismatch: {rel}')
         with disk.open('xb') as f: f.truncate((start+count+2048)*SECTOR)
         table=(f'label: gpt\nlabel-id: 27b947ea-fecd-441d-98ff-aa9354a89169\nunit: sectors\n'
                f'start={start}, size={count}, type=U, uuid=d3728648-cc76-422f-bb2c-94c7988c9843, name="Kern8 ESP"\n')
