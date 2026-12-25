@@ -18,7 +18,28 @@ python3 os/uefi-image.py ./kern8-boot ./kern8-os.img
 
 `kern8-os.img` ist eine neue gewöhnliche Datei mit GPT und EFI-Systempartition. Der Builder schreibt nie auf einen physischen Datenträger. Ein UEFI-Test in einer VM kommt vor dem Schreiben eines USB-Datenträgers. Vor jeder bewussten manuellen Medienbereitstellung sicherstellen, dass der Zielstick keine benötigten Daten enthält. Secure Boot und Signaturkette dieses Images sind noch nicht validiert; vorhandene Firmware-Sicherheitseinstellungen nicht wegen dieser Preview abschalten. Keine dauerhaft installierten Bootloader, keine Änderungen an der Windows-Platte. Das Image ist weder ein signiertes Release noch eine unveränderliche vertrauenswürdige Produktionsumgebung; der Kernel/Initramfs können bei manipuliertem Bootmedium ersetzt werden.
 
-Für späteres PXE sind die Dateien `vmlinuz` und `initrd.gz` separat verfügbar. Ein tatsächlicher Netzwerkboot und eine verifizierte Netzbereitstellung sind noch nicht implementiert/getestet.
+## Optionaler diskless BIOS-PXE-Start
+
+Ein bewusst getrenntes Werkzeug bereitet aus dem bestehenden Build ein TFTP-Verzeichnis für BIOS-PXELINUX vor. Es prüft Kernel und Initramfs gegen die Build-Prüfsummen, kopiert nur die benötigten Dateien und erzeugt eine eigene SHA256-Liste. Für PXELINUX und das passende BIOS-Modul ldlinux.c32 z. B. die Pakete pxelinux und syslinux-common derselben signierten Debian-Distribution lokal bereitstellen. Die Binärdateien sind nicht Bestandteil des Repositories.
+
+```sh
+python3 os/pxe-pack.py ./kern8-boot ./kern8-pxe \
+  --pxelinux /usr/lib/PXELINUX/pxelinux.0 \
+  --ldlinux /usr/lib/syslinux/modules/bios/ldlinux.c32
+(cd kern8-pxe && sha256sum -c SHA256SUMS)
+```
+
+Der Builder startet keinen DHCP-/TFTP-Dienst und verändert kein Netzwerk. Standardboot bleibt offline; der PXE-Pfad nutzt nur die Firmware zum Transport des geschlossenen RAM-Images. Die Prüfsummen schützen lokale Staging-Daten, authentifizieren aber keine TFTP-Übertragung. Ein Netzstart auf einem fremden oder unkontrollierten Netz ist unsicher. Nur in einer isolierten Testumgebung verwenden, keine Geheimnisse in den Bootdateien ablegen. Secure Boot, UEFI-PXE, produktive DHCP-/TFTP-Bereitstellung und physische NICs sind nicht geprüft; keine Firmware-Sicherheitseinstellungen ändern.
+
+Der optionale VM-Test verwendet das gepinnte Tiny-Fixture, QEMU-interne DHCP/TFTP-Bereitstellung mit `restrict=on`, ohne Bridge, Portweiterleitung, Datenträger oder externen Server:
+
+```sh
+python3 os/test-boot.py ./kern8-boot \
+  --pxelinux /usr/lib/PXELINUX/pxelinux.0 \
+  --ldlinux /usr/lib/syslinux/modules/bios/ldlinux.c32
+```
+
+Nur für diesen Test aktiviert das Staging den Fixture-Selbsttest; der normale PXE-Boot startet die lokale Konsole.
 
 ## Offline-Funktionstest
 
@@ -46,6 +67,8 @@ Der kombinierte Test prüft direkten Kernelstart, UEFI-Start und optional zwei v
 In QEMU 10.0.13 (TCG, x86-64, 2 virtuelle CPUs, je 256 MiB RAM, kein Netzwerk) liefen drei reale Tests: direkter Kernelstart ohne Datenträger, UEFI/OVMF-Start von GPT/FAT, und reguläre Konsole mit einem separaten FAT-Modellmedium. Alle drei erzeugten dieselben 20 erwarteten Token-IDs des kleinen stories260K-Fixtures. Beide Selbsttests lehnten einen falschen Modell-Hash und ein RAM-Budget von 1 MiB ab. Beim Konsolentest zeigte das Gast-Dateisystem ro/nosuid/nodev/noexec und der SHA256 des beschreibbaren virtuellen FAT-Datenträgers vor/nach der Inferenz blieb identisch. Initramfs mit Fixture: 4.008.958 Bytes; GPT-Testimage: 66 MiB. Das ist kein Leistungsnachweis für große Modelle oder echte GPU-/USB-Hardware.
 
 Erweiterter Speichertest: vier QEMU-CPU-Abläufe (direkter Start, UEFI, FAT, ext4) mit 256 MiB bestanden. Das ext4-Testmedium war absichtlich mit needs_recovery markiert; der Gast zeigte ro/nosuid/nodev/noexec/norecovery. Beide Medien lieferten die gepinnten 20 Token-IDs; die SHA256-Prüfsumme der jeweils vollständigen, beschreibbaren 32-MiB-Datei blieb unverändert. Unbekannte Dateisystemtypen, falsche explizite Typen und ein zweiter Mount wurden abgelehnt. Initramfs mit Fixture und zusätzlichen ext4-/CRC32C-Modulen: 4.674.497 Bytes. Die Prüfung umfasst keine echte Datei über 4 GiB und keine physische Hardware.
+
+Erweiterter diskless Test: alle fünf QEMU-CPU-Abläufe (direkter Start, UEFI, FAT, ext4, BIOS-PXE) mit 256 MiB bestanden. Die BIOS-PXE-VM hatte kein Laufwerk und keine direkte Kernel-Option; PXELINUX 6.04 wurde im QEMU-internen TFTP-Netz geladen und der echte Tiny-Selbsttest lieferte 20 erwartete Token-IDs, lehnte falschen SHA256 und 1 MiB RAM-Budget ab und schaltete sich ab. Die Staging-Prüfung wies beschädigte Build-Dateien und existierende Zielverzeichnisse zurück; normale Einstellungen aktivieren keinen Selbsttest. Die FAT/ext4-Medienprüfsummen blieben unverändert. Kein physischer Netzwerkboot, kein Secure Boot. Siehe [QEMU User Networking](https://www.qemu.org/docs/master/system/invocation.html).
 
 ## Lokale Modelle
 

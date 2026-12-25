@@ -9,15 +9,16 @@ import tempfile
 from pathlib import Path
 import shutil
 import subprocess as sp
+import sys
 
 PASS='KERN8 OS SELFTEST PASS'
 TOKENS='432 383 286 261 376 298 315 421 395 317 426 338 401 396 267 337 410 408 419 292'
 
-def check(args):
+def check(args, extra=()):
     p=sp.run(args,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=120)
     log=p.stdout.decode('utf-8','replace')
     print(log)
-    for value in ('KERN8 OS CPU PREVIEW READY', PASS, TOKENS, 'Model SHA256 mismatch', 'KERN8 OS RAM BUDGET REFUSED'):
+    for value in ('KERN8 OS CPU PREVIEW READY', PASS, TOKENS, 'Model SHA256 mismatch', 'KERN8 OS RAM BUDGET REFUSED', *extra):
         if value not in log: raise AssertionError(f'Boot did not report {value!r}')
     if p.returncode or 'KERN8 OS SELFTEST FAIL' in log:
         raise AssertionError(f'Guest failed, QEMU exit={p.returncode}')
@@ -116,6 +117,8 @@ def main():
     p.add_argument('--bios',type=Path,help='SeaBIOS binary for direct boot if not auto-discovered')
     p.add_argument('--uefi-image',type=Path,help='Optional image created with --selftest')
     p.add_argument('--media-fixture', type=Path, help='Test external writable FAT and ext4 images with pinned fixture, mounted read-only in guest; requires mkfs.fat, mcopy, mkfs.ext4 and debugfs')
+    p.add_argument('--pxelinux', type=Path, help='Optional BIOS PXE test with trusted distro pxelinux.0')
+    p.add_argument('--ldlinux', type=Path, help='Matching BIOS ldlinux.c32')
     p.add_argument('--ovmf-code',type=Path); p.add_argument('--ovmf-vars',type=Path)
     a=p.parse_args()
     base=[a.qemu,'-m','256','-smp','2','-display','none','-vga','none','-serial','stdio','-monitor','none','-nic','none','-no-reboot']
@@ -132,6 +135,43 @@ def main():
     if a.media_fixture:
         for fs in ('vfat', 'ext4'):
             check_media(direct, a.boot, a.media_fixture, fs)
+    if a.pxelinux or a.ldlinux:
+        if not (a.pxelinux and a.ldlinux):
+            p.error('--pxelinux requires matching --ldlinux')
+        with tempfile.TemporaryDirectory(prefix='kern8-test-pxe-') as name:
+            staging = Path(name)/'tftp'
+            script = str(Path(__file__).with_name('pxe-pack.py'))
+            flags = ['--pxelinux', str(a.pxelinux), '--ldlinux', str(a.ldlinux)]
+            # Verify corrupt build inputs are refused before staging and that
+            # regular packaging doesn't accidentally enable the fixture mode.
+            corrupt = Path(name)/'corrupt'
+            corrupt.mkdir()
+            shutil.copyfile(a.boot/'SHA256SUMS', corrupt/'SHA256SUMS')
+            shutil.copyfile(a.boot/'vmlinuz', corrupt/'vmlinuz')
+            (corrupt/'initrd.gz').write_bytes(b'wrong')
+            bad = Path(name)/'bad'
+            failed = sp.run([sys.executable, script, str(corrupt), str(bad), *flags],
+                            capture_output=True)
+            if not failed.returncode or bad.exists() or b'boot checksum mismatch' not in failed.stderr:
+                raise AssertionError('Corrupt boot input was not rejected')
+            normal = Path(name)/'normal'
+            sp.run([sys.executable, script, str(a.boot), str(normal), *flags], check=True)
+            if 'kern8.selftest' in (normal/'pxelinux.cfg/default').read_text():
+                raise AssertionError('Normal PXE staging enables selftest')
+            before = media_digest(normal/'SHA256SUMS')
+            failed = sp.run([sys.executable, script, str(a.boot), str(normal), *flags],
+                            capture_output=True)
+            if not failed.returncode or media_digest(normal/'SHA256SUMS') != before:
+                raise AssertionError('Existing PXE staging was overwritten')
+            print('PXE staging checks passed (corrupt input and existing directory refused)')
+            sp.run([sys.executable, str(Path(__file__).with_name('pxe-pack.py')),
+                    str(a.boot), str(staging), '--pxelinux', str(a.pxelinux),
+                    '--ldlinux', str(a.ldlinux), '--selftest'], check=True)
+            # No disk, no host-facing listener or bridge, no outside access.
+            check(direct+['-boot', 'order=n', '-netdev',
+                          f'user,id=pxe,restrict=on,tftp={staging},bootfile=pxelinux.0',
+                          '-device', 'e1000,netdev=pxe'], extra=('PXELINUX',))
+            print('Isolated BIOS PXE diskless inference passed')
     print('Kern8 OS boot integration passed (CPU only)')
 
 if __name__=='__main__': main()
