@@ -41,5 +41,14 @@ lower=$(kern8-run /fixture/tiny.gguf "$expected" --ram-mib 2 --ctx 128 --threads
 # The option-looking prompt is data after the native end-of-options marker.
 kern8-run /fixture/tiny.gguf "$expected" --ctx 128 --tokens 1 --ids -- --ram-mib 0
 echo 'KERN8 OS RAM OVERRIDE GUARDED'
+# Test the real stdin framing in the boot appliance, not just host CLI.
+piped=$(printf 'Once upon a time\r\n' | kern8-run /fixture/tiny.gguf "$expected" --ctx 128 --threads 1 --tokens 20 --ids)
+[ "$piped" = "$actual" ]
+if bad=$(printf 'Once upon a time\000hidden\n' | kern8-run /fixture/tiny.gguf "$expected" --ctx 128 --threads 1 --tokens 20 --ids); then
+  echo 'Binary NUL input accepted' >&2; exit 1
+else
+  [ "$?" -eq 1 ] && [ -z "$bad" ] || exit 1
+fi
+echo 'KERN8 OS STDIN FRAMING GUARDED'
 # No network interface or writable disk is configured on the boot path.
 ! grep -q '^/dev/' /proc/mounts

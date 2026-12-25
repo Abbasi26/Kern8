@@ -68,6 +68,8 @@ make k8lite libk8lite.so
 
 Nach dem Entpacken des GitHub-Artefakts bei Bedarf `chmod +x k8lite k8native` ausführen. Für den Bau aus den Quellen genügt für Lite ein C17-Compiler mit libm, pthreads und make.
 
+Ohne Prompt-Argumente verarbeitet die CLI stdin zeilenweise (LF oder CRLF, letzte Zeile auch ohne Zeilenumbruch). Leere Zeilen werden übersprungen. NUL, eingebettete Wagenrückläufe und Zeilen über 1 MiB werden abgelehnt, statt versehentlich einen abgeschnittenen Prompt zu verarbeiten. Der Eingabepuffer wächst nur bei Bedarf; bei Prompt-Argumenten wird kein stdin-Zeilenpuffer angelegt.
+
 ### Welcher Decoder passt?
 
 | Merkmal | k8lite | k8native |

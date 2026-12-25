@@ -85,6 +85,36 @@ static void print_plan(FILE *dest,const k8n_memory *p,int rc) {
         p->tokenizer_peak_bytes,p->host_required_bytes,p->gpu_weight_bytes,p->gpu_scratch_bytes,
         p->gpu_required_bytes,p->gpu_free_bytes);
 }
+/* One complete UTF-8 prompt per line. Reject a binary NUL, an embedded
+   carriage return or a line beyond the tokenizer's raw-byte ceiling instead
+   of silently submitting a prefix. Grow only when stdin is actually used. */
+static int read_prompt(char **line,size_t *capacity,size_t *length,int *done) {
+    const size_t max=1048576;
+    *length=0;
+    *done=0;
+    int c;
+    while ((c=fgetc(stdin))!=EOF && c!='\n') {
+        if (c=='\r') {
+            c=fgetc(stdin);
+            if (c!='\n') return K8N_INVALID;
+            break;
+        }
+        if (!c || *length==max) return K8N_INVALID;
+        if (*length+1>=*capacity) {
+            size_t next=*capacity ? *capacity*2 : 4096;
+            if (next>max+1) next=max+1;
+            char *grown=realloc(*line,next);
+            if (!grown) return K8N_BACKEND;
+            *line=grown;
+            *capacity=next;
+        }
+        (*line)[(*length)++]=(char)c;
+    }
+    if (c==EOF && ferror(stdin)) return K8N_INVALID;
+    if (*length) (*line)[*length]=0;
+    else if (c==EOF) *done=1;
+    return 0;
+}
 static int run_cli(int argc,char **argv) {
     if (argc<2) return usage();
     k8n_config cfg={sizeof(k8n_config),4096,0,0,K8N_AUTO,0,0};
@@ -132,6 +162,7 @@ static int run_cli(int argc,char **argv) {
     if (!limit || limit>131072 || (plan && i!=argc)) return usage();
 #ifdef _WIN32
     _setmode(_fileno(stdout),_O_BINARY);
+    if (i==argc) _setmode(_fileno(stdin),_O_BINARY);
 #endif
     signal(SIGINT,interrupt);
     k8n_engine *e=NULL;
@@ -150,15 +181,18 @@ static int run_cli(int argc,char **argv) {
     fprintf(stderr,"{\"kv_policy\":\"%s\",\"threads\":%u,\"backend\":\"%s\",\"ctx\":%u,\"vocab\":%u,\"kv\":%u,\"kv_bytes\":%" PRIu64 "}\n",
             policy,e->cfg.threads,info.backend,info.context,info.vocab,info.kv,info.kv_bytes);
     int32_t *ids=malloc(info.context*sizeof *ids);
-    char *line=malloc(1048578);
+    char *line=NULL;
+    size_t capacity=0;
     int from_stdin=i==argc;
-    if (!ids || !line) rc=K8N_BACKEND;
+    if (!ids) rc=K8N_BACKEND;
     while (!rc && !stopped && (from_stdin || i<argc)) {
         const char *s;
         if (from_stdin) {
-            if (!fgets(line,1048578,stdin)) {if (ferror(stdin)) rc=K8N_INVALID;break;}
-            line[strcspn(line,"\r\n")]=0;
-            if (!*line) continue;
+            size_t length;
+            int done;
+            rc=read_prompt(&line,&capacity,&length,&done);
+            if (rc || done) break;
+            if (!length) continue;
             s=line;
         } else s=argv[i++];
         unsigned n=0;

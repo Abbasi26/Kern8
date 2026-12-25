@@ -113,6 +113,18 @@ actual = subprocess.run([lite, model, '--gpu-layers', 'auto', '--vram-mib', '1',
                         capture_output=True, timeout=30)
 assert actual.returncode == 4 and not actual.stdout
 assert json.loads(actual.stderr.splitlines()[0]) == auto
+# Stdin is line-framed, not C-string-framed: do not infer a truncated
+# prefix or treat a single oversized line as multiple requests.
+args = [lite, model, '--ram-mib', '2', '--ids', '--tokens', '20']
+for invalid in (b'Once upon a time\x00hidden\n',
+                b'Once upon a time\rhidden\n', b'Once upon a time\r',
+                b'a'*1048577+b'\n'):
+    proc = subprocess.run(args, input=invalid, capture_output=True, timeout=30)
+    assert proc.returncode == 1 and not proc.stdout, (proc.returncode, proc.stdout)
+# Blank lines, CRLF and an unterminated final complete prompt remain valid.
+proc = subprocess.run(args, input=b'\nOnce upon a time\r\n\r\nOnce upon a time',
+                      capture_output=True, check=True, timeout=30)
+assert proc.stdout.decode().split() == expected.split()*2
 print('memory planning and explicit admission passed')
 run(lite, ['--ctx', '16'], code=3)
 run(lite, ['--draft', '9'], code=1)
