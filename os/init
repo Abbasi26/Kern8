@@ -1,0 +1,25 @@
+#!/bin/sh
+# PID 1; RAM-only root, no automatic mounts of media and no network.
+export PATH=/bin:/sbin
+umask 077
+mount -t proc proc /proc || exec /bin/sh
+mount -t sysfs sysfs /sys || exec /bin/sh
+mount -t devtmpfs devtmpfs /dev || exec /bin/sh
+mount -t tmpfs -o mode=0700,nosuid,nodev,size=16m tmpfs /run || exec /bin/sh
+mount -t tmpfs -o mode=0700,nosuid,nodev,size=16m tmpfs /tmp || exec /bin/sh
+printf '\nKERN8 OS CPU PREVIEW READY\n'
+awk '/^MemTotal:|^MemAvailable:/{print}' /proc/meminfo
+# A bounded fixture test is opt-in; never loads an arbitrary boot-argument model.
+case " $(cat /proc/cmdline) " in
+  *' kern8.selftest=1 '*)
+    if kern8-selftest; then
+      echo 'KERN8 OS SELFTEST PASS'
+    else
+      echo 'KERN8 OS SELFTEST FAIL'
+    fi
+    sync
+    poweroff -f
+    ;;
+esac
+printf '%s\n' 'Offline local console; no disks mounted. Run kern8-run MODEL SHA256 [options or prompt].' 'Mount trusted removable media read-only with kern8-mount /dev/DEVICE.'
+while :; do /bin/sh; done

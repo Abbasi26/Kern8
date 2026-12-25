@@ -1,0 +1,25 @@
+#!/bin/sh
+# Refuse unverified models. This does not protect against modification after hashing:
+# trusted read-only media must stay immutable during use.
+set -eu
+if [ "$#" -lt 2 ]; then
+  echo 'Usage: kern8-run MODEL.gguf EXPECTED_SHA256 [decoder options] [prompt]' >&2; exit 2
+fi
+model=$1; expected=$2; shift 2
+# Reject relative paths and control characters, keep sha256sum format unambiguous.
+case "$model" in /*) ;; *) echo 'Absolute model path required' >&2; exit 2;; esac
+case "$model" in *[!a-zA-Z0-9_./\ -]*) echo 'Unsupported character in model path' >&2; exit 2;; esac
+case "$expected" in *[!0123456789abcdef]*) echo 'Invalid SHA256' >&2; exit 2;; esac
+[ "${#expected}" -eq 64 ] && [ -f "$model" ] || { echo 'Missing model or invalid SHA256' >&2; exit 2; }
+actual=$(sha256sum "$model")
+[ "${actual%% *}" = "$expected" ] || { echo 'Model SHA256 mismatch' >&2; exit 3; }
+# Use native Lite engine. CPU profile deliberately does not pretend to support GPU.
+# Use the actual guest's available RAM, keeping 64 MiB free for runtime overhead.
+# The explicit CLI limit is a modeled payload budget, not an OS-enforced cap.
+available=$(awk '$1=="MemAvailable:" {print int($2/1024); exit}' /proc/meminfo)
+case "$available" in ''|*[!0-9]*) echo 'Cannot determine available RAM' >&2; exit 6;; esac
+[ "$available" -gt 64 ] || { echo 'Insufficient RAM for safe startup' >&2; exit 6; }
+budget=$((available - 64))
+[ "$budget" -le 1048576 ] || budget=1048576
+printf 'Kern8 OS default RAM payload budget: %s MiB\n' "$budget" >&2
+exec /bin/k8lite "$model" --ctx 2048 --threads 4 --ram-mib "$budget" "$@"

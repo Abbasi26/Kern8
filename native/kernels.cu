@@ -45,6 +45,22 @@ __global__ static void project(const unsigned char *weights,unsigned cols,unsign
     }
     if (!lane) y[blockIdx.x]=partial[0];
 }
+extern "C" int k8_gpu_probe(k8n_memory *p) {
+    int id;
+    cudaDeviceProp prop;
+    cudaFuncAttributes attrs;
+    size_t available,total;
+    if (cudaGetDevice(&id)!=cudaSuccess || cudaGetDeviceProperties(&prop,id)!=cudaSuccess)
+        return 0;
+    p->gpu_major=(unsigned)prop.major;p->gpu_minor=(unsigned)prop.minor;
+    /* Check this actual kernel image, not just the published device CC. */
+    if (cudaFuncGetAttributes(&attrs,project)!=cudaSuccess ||
+        cudaMemGetInfo(&available,&total)!=cudaSuccess)
+        return 0;
+    p->gpu_free_bytes=(uint64_t)available;
+    p->gpu_status=K8N_GPU_AVAILABLE;
+    return 1;
+}
 extern "C" void k8_gpu_free(void *ptr) {
     Device *g=(Device *)ptr;
     if (!g) return;

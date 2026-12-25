@@ -43,26 +43,50 @@ int choose_cache(k8n_engine *e, uint64_t entries, unsigned width, unsigned full_
     return K8N_BUDGET;
 }
 
-int k8n_open(const char *model,const k8n_config *cfg,k8n_engine **out) {
+static int open_impl(const char *model,const k8n_config *cfg,const k8n_limits *limits,
+                     k8n_memory *report,k8n_engine **out,unsigned plan_only,unsigned limited) {
     if (!out) return K8N_INVALID;
     *out=NULL;
+    if (report) {
+        if (report->size!=sizeof *report) return K8N_INVALID;
+        memset(report,0,sizeof *report);
+        report->size=sizeof *report;
+    }
     if (!model || !*model || !cfg || cfg->size!=sizeof *cfg ||
         cfg->context<8 || cfg->context>131072 || cfg->threads>256 ||
-        cfg->kv>K8N_Q4_RAW || cfg->draft>K8N_LOOKAHEAD || cfg->gpu_layers>4096)
+        cfg->kv>K8N_Q4_RAW || cfg->draft>K8N_LOOKAHEAD || (cfg->gpu_layers>4096 && !(limited && cfg->gpu_layers==K8N_GPU_LAYERS_AUTO)) ||
+        (limits && limits->size!=sizeof *limits))
         return K8N_INVALID;
     k8n_engine *e=calloc(1,sizeof *e);
     if (!e) return K8N_BACKEND;
     e->cfg=*cfg;
+    if (limits) e->limits=*limits;
+    e->memory.size=sizeof e->memory;
+    e->plan_only=plan_only;
+    e->limited=limited;
     e->prefill_chunk=K8N_CHUNK;
     e->info.context=cfg->context;
     int rc=engine_start(e,model);
-    if (!rc) {
+    if (!rc && !plan_only) {
         e->history=calloc(e->info.context,sizeof *e->history);
         if (!e->history) rc=K8N_BACKEND;
     }
-    if (rc) { k8n_close(e); return rc; }
+    if (report) *report=e->memory;
+    if (rc || plan_only) { k8n_close(e); return rc; }
     *out=e;
     return 0;
+}
+int k8n_open(const char *model,const k8n_config *cfg,k8n_engine **out) {
+    return open_impl(model,cfg,NULL,NULL,out,0,0);
+}
+int k8n_plan(const char *model,const k8n_config *cfg,const k8n_limits *limits,k8n_memory *report) {
+    k8n_engine *unused=NULL;
+    if (!report) return K8N_INVALID;
+    return open_impl(model,cfg,limits,report,&unused,1,1);
+}
+int k8n_open_limited(const char *model,const k8n_config *cfg,const k8n_limits *limits,
+                     k8n_memory *report,k8n_engine **out) {
+    return open_impl(model,cfg,limits,report,out,0,1);
 }
 
 int k8n_describe(k8n_engine *e,k8n_info *out) {

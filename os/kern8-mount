@@ -1,0 +1,25 @@
+#!/bin/sh
+# Explicit operator action only; no scanning or writing to local disks.
+set -eu
+usage() { echo 'Usage: kern8-mount [--type vfat|ext4] /dev/DEVICE' >&2; exit 2; }
+fs=vfat
+if [ "$#" -eq 3 ] && [ "$1" = --type ]; then
+  fs=$2; shift 2
+fi
+[ "$#" -eq 1 ] || usage
+case "$fs" in
+  vfat) options=ro,nosuid,nodev,noexec ;;
+  ext4) options=ro,noload,nosuid,nodev,noexec ;;
+  *) usage ;;
+esac
+case "$1" in /dev/*) ;; *) echo 'Block device required' >&2; exit 2;; esac
+[ -b "$1" ] || { echo 'Block device missing; use kern8-drivers then inspect /proc/partitions' >&2; exit 2; }
+# Never stack mounts or silently replace a previously mounted model medium.
+if grep -q ' /models ' /proc/mounts; then
+  echo 'Model medium already mounted; unmount /models first' >&2
+  exit 2
+fi
+# Explicit type, no probing or fallback. ext4 ro alone can replay its journal.
+[ "$fs" != ext4 ] || modprobe crc32c_generic
+modprobe "$fs"
+mount -t "$fs" -o "$options" "$1" /models
