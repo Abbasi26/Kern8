@@ -71,6 +71,7 @@ int main(int argc,char **argv) {
     k8n_limits limits={sizeof limits,0,0};
     assert(!k8n_plan(argv[1],&cfg,&limits,&report));
     assert(report.context==128 && report.kv==K8N_FULL && report.kv_bytes==163840);
+    assert(report.tokenizer_peak_bytes<1048576);
     uint64_t full=report.host_required_bytes;
     limits.ram_bytes=full-1;
     assert(!k8n_plan(argv[1],&cfg,&limits,&report) && report.kv==K8N_Q8);
@@ -78,6 +79,14 @@ int main(int argc,char **argv) {
     assert(!k8n_open_limited(argv[1],&cfg,&limits,&report,&engine));
     k8n_info info;
     assert(!k8n_describe(engine,&info) && info.kv==report.kv && info.kv_bytes==report.kv_bytes);
+    /* Limited tokenization cannot allocate beyond the effective context,
+       even when the caller provides a much bigger output buffer. */
+    char over[100001];
+    int32_t long_ids[1024];
+    uint32_t count=99;
+    memset(over,'a',sizeof over-1);over[sizeof over-1]=0;
+    assert(k8n_tokenize(engine,over,0,long_ids,1024,&count)==K8N_CONTEXT && !count);
+    assert(!k8n_tokenize(engine,"Once upon a time",0,long_ids,1024,&count) && count==5);
     k8n_close(engine);engine=NULL;
     cfg.kv=K8N_FULL;
     assert(k8n_open_limited(argv[1],&cfg,&limits,&report,&engine)==K8N_BUDGET && !engine);

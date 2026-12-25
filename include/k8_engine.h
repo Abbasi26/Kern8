@@ -31,6 +31,7 @@ typedef struct {
 /* Inspect validates metadata/tokenizer and does not allocate the KV cache or
    upload weights. Return code controls admission; report can be populated
    even when admission fails. Set size on all supplied structs.
+   Limited Lite tokenization cannot return more tokens than effective context.
    The libllama implementation returns K8N_BACKEND for these two extensions. */
 int k8n_plan(const char *model, const k8n_config *config, const k8n_limits *limits,
              k8n_memory *report);

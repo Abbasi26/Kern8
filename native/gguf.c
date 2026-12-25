@@ -134,6 +134,7 @@ static int portrait(lite *m,reader *r,unsigned n,unsigned *alignment) {
                     if (bytes>65535) return 0;
                     m->words[j].s=(const char *)take(r,bytes);
                     m->words[j].len=(unsigned)bytes;
+                    if (bytes>m->max_piece) m->max_piece=(unsigned)bytes;
                     if (r->bad) return 0;
                 }
             } else {
