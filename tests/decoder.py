@@ -85,8 +85,13 @@ actual = subprocess.run([lite, model, '--ram-mib', '1', prompt],
                         capture_output=True, timeout=30)
 assert actual.returncode == 6 and not actual.stdout
 assert json.loads(actual.stderr.splitlines()[0]) == denied
-allowed = plan(['--ram-mib', '64'])
-actual = subprocess.run([lite, model, '--ram-mib', '64', '--tokens', '20', '--ids', prompt],
+# A small context no longer reserves the absolute 1-MiB input maximum.
+allowed = plan(['--ram-mib', '2'])
+assert allowed['tokenizer_peak_bytes'] < 1048576
+oversize = subprocess.run([lite, model, '--ram-mib', '2', '--tokens', '1'],
+                          input=b'a'*100000+b'\n', capture_output=True, timeout=30)
+assert oversize.returncode == 3 and not oversize.stdout
+actual = subprocess.run([lite, model, '--ram-mib', '2', '--tokens', '20', '--ids', prompt],
                         capture_output=True, timeout=30, check=True)
 assert actual.stdout.decode().strip() == expected
 assert json.loads(actual.stderr.splitlines()[0]) == allowed
@@ -122,6 +127,9 @@ with tempfile.TemporaryDirectory() as tmp:
     piped = subprocess.run([lite, unicode_path, '--ids', '--tokens', '20'],
                            input=(text+'\n').encode(), capture_output=True, check=True, timeout=30)
     assert direct[0][0] == piped.stdout.decode().strip()
+    bounded = subprocess.run([lite, unicode_path, '--ids', '--tokens', '20', '--ram-mib', '2'],
+                             input=(text+'\n').encode(), capture_output=True, check=True, timeout=30)
+    assert bounded.stdout == piped.stdout
     assert direct[2][0]['prompt'] == json.loads(piped.stderr.splitlines()[-1])['prompt']
     for cut in (0, 20, 200, 4096, len(raw)//2):
         path.write_bytes(raw[:cut])

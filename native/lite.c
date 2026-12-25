@@ -25,7 +25,7 @@ static void footprint(k8n_engine *e,lite *m,unsigned n) {
         (uint64_t)table_size*sizeof(unsigned)+(uint64_t)m->depth*sizeof(layer)+
         (uint64_t)(6*m->dim+2*m->ff+m->vocab)*sizeof(float)+
         (uint64_t)p->context*sizeof(int32_t)+lite_team_bytes(n);
-    p->tokenizer_peak_bytes=lite_tokenizer_peak();
+    p->tokenizer_peak_bytes=lite_tokenizer_peak(m,e->limited ? p->context : 0);
 }
 /* The GPU owns the output head, the selected suffix, and two activation vectors.
    A zero-layer plan needs none of these. No CUDA allocations occur here. */

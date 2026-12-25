@@ -80,6 +80,25 @@ kern8-run /models/model.gguf BEKANNTE_SHA256 --ctx 2048 --threads 4 --tokens 64
 
 Standardmäßig berechnet der Wrapper aus dem verfügbaren RAM ein konservatives Nutzdatenbudget abzüglich 64 MiB Reserve und übergibt es an die neue Native/Lite-Speicherplanung. Ein bewusst gesetztes `--ram-mib` kann diesen Wert überschreiben; `0` hebt das explizite Limit auf. Der Plan ist keine garantierte RSS-Grenze. Erwarteten Hash aus vertrauenswürdiger Quelle verwenden. Das Medium muss unverändert bleiben; eine Hashprüfung vor dem Laden garantiert keine Integrität bei späterer Änderung der Datei. Der Decoder prüft die unterstützten GGUF-Architekturen wie bisher. Keine automatische Kopie auf interne SSD. Aktive Gewichte und KV-Cache brauchen trotzdem RAM/VRAM.
 
+## Modell ohne eingehängten Quelldatenträger nutzen
+
+Optional ein einzelnes Modell von einem bereits explizit nur lesend eingehängten FAT-/ext4-Quelldatenträger in ein separates flüchtiges tmpfs kopieren. Das ist sinnvoll, wenn das Medium nach dem Laden nicht weiter benötigt wird, nicht um größere Modelle in den gleichen Speicher zu bekommen:
+
+```sh
+kern8-stage /models/model.gguf BEKANNTE_SHA256
+# Nur nach erfolgreicher Verifikation:
+umount /models
+kern8-run /ram-model/model.gguf BEKANNTE_SHA256 --ctx 2048 --threads 4 --tokens 64
+# Nach Beenden der Inferenz Speicher freigeben:
+umount /ram-model
+```
+
+Der Befehl akzeptiert ausschließlich Dateien unter dem aufgelösten Pfad /models eines explizit nur lesend gemounteten FAT- oder ext4-Mediums. Das RAM-Dateisystem wird auf die Dateigröße begrenzt, die kopierte Datei gegen den vorgegebenen SHA256 geprüft und anschließend nur lesend mit nosuid/nodev/noexec eingehängt. Ein falscher Hash verwirft den temporären Mount; ein bestehendes Modell wird nie automatisch ersetzt. Ein konkurrierender Staging-Versuch wird gesperrt. Bei einem gewaltsam unterbrochenen Vorgang vor erneutem Versuch den Mount und die Sperre an der lokalen Konsole prüfen.
+
+Das konservative Größenlimit ist die Hälfte des aktuell verfügbaren RAM abzüglich 64 MiB OS-Reserve vor der Halbierung. Der optionale Schalter `--max-mib N` vor dem Modellpfad kann dieses Limit nur weiter senken (positive ganze MiB, kein Abschalten des Limits). Damit bleibt Spielraum für die vollständige Modelldatei in der bisherigen Native-Planung; nicht alle Cache-, Tokenizer- und Treiberkosten sind dadurch abgedeckt. Die eigentliche Inferenz verwendet weiterhin die separate RAM-Zulassungsprüfung von `kern8-run`. Tmpfs belegt realen RAM; das Modell ist nach dem Aushängen oder Neustart weg. Kein Performanceversprechen, kein Swap, kein Export in die Cloud, keine Netzverbindung, keine Schreiboperation am Quelldatenträger. Alle Schritte werden bewusst an der lokalen Root-Konsole ausgelöst; das ist keine Sicherheitsgrenze gegenüber einem Root-Operator.
+
+Der Medien-Integrationstest prüft zusätzlich in QEMU mit 256 MiB: einen zu kleinen expliziten Staging-Cap, falschen Hash mit Bereinigung, Pfadflucht, fehlenden Quelldatenträger, verweigerte Ersetzung, schreibgeschütztes tmpfs, Aushängen der Quelle, dieselben 20 Token-IDs vom RAM-Modell und Freigabe des tmpfs. Der SHA256 des jeweils vollständigen beschreibbaren FAT-/ext4-Testmediums muss unverändert bleiben. Keine physische USB-Abziehprüfung.
+
 ## Nächste Stufen
 
 - GPU-Preview für Turing SM 7.5: minimaler Linux-Userspace, passende offene NVIDIA-Kernelmodule plus dieselbe Treiberversion für GSP-Firmware und CUDA-Userspace; keine manuell nachgebaute CUDA-Firmware. Vulkan als separate Alternative. Reine Kompatibilitätsmessung, keine Behauptung realer RTX-2070-Ergebnisse ohne Hardware.

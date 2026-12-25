@@ -19,7 +19,7 @@ typedef struct {
     size_t size;
     unsigned dim,ff,heads,kv,depth,width,kv_dim,bos,eos,vocab;
     float eps,base;
-    unsigned add_bos,add_space,add_eos;
+    unsigned add_bos,add_space,add_eos,max_piece;
     piece *words;
     unsigned *table,mask;
     int32_t bytes[256];
@@ -41,7 +41,7 @@ static inline uint64_t lite_auto_gpu_budget(uint64_t cap,uint64_t free_bytes) {
 unsigned lite_auto_threads(unsigned dim);
 struct team *lite_team(unsigned count);
 size_t lite_team_bytes(unsigned count);
-uint64_t lite_tokenizer_peak(void);
+uint64_t lite_tokenizer_peak(const lite *m,unsigned context);
 void lite_join(struct team *t);
 void lite_project(struct team *t,const matrix *w,const float *x,float *out);
 int lite_read(lite *m,const char *path);

@@ -65,14 +65,28 @@ static pair pop(pair *heap,unsigned *len) {
     heap[i]=last;
     return first;
 }
-uint64_t lite_tokenizer_peak(void) {
-    const uint64_t bytes=1048576; /* k8n_tokenize maximum input bytes */
+/* Every successful token covers at most the longest vocabulary piece in
+   normalized bytes (fallback covers one byte). Normalization never shrinks
+   the raw input, so more than context * longest bytes cannot fit. Keep the
+   ABI input ceiling as a second bound, including for unlimited engines. */
+static uint64_t tokenizer_bound(const lite *m,unsigned context) {
+    if (!context) return 1048576;
+    unsigned longest=m->max_piece ? m->max_piece : 1;
+    uint64_t bytes=(uint64_t)context*longest;
+    return bytes<1048576 ? bytes : 1048576;
+}
+uint64_t lite_tokenizer_peak(const lite *m,unsigned context) {
+    const uint64_t bytes=tokenizer_bound(m,context);
     return (bytes+1)*3+(bytes+2)*sizeof(symbol)+(2*bytes+4)*sizeof(pair);
 }
 int engine_tokens(k8n_engine *e,const char *in,int chat,int32_t *ids,uint32_t cap,uint32_t *n) {
     if (chat) return K8N_MODEL;
     lite *m=e->state;
     unsigned bytes=(unsigned)strlen(in);
+    if (e->limited) {
+        if (cap>e->info.context) cap=e->info.context;
+        if (bytes>tokenizer_bound(m,cap)) return K8N_CONTEXT;
+    }
     char *s=malloc((bytes+1)*3u);
     symbol *a=malloc((bytes+2)*sizeof *a);
     pair *heap=malloc((2*bytes+4)*sizeof *heap);

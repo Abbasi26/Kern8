@@ -59,9 +59,11 @@ def check_media(direct, boot, fixture, fs):
         output = bytearray()
         with selectors.DefaultSelector() as selector:
             selector.register(guest.stdout, selectors.EVENT_READ)
-            def wait(marker):
+            def wait(marker, exact=False):
                 deadline = time.monotonic() + 30
-                while marker not in output:
+                def seen():
+                    return marker in output.splitlines() if exact else marker in output
+                while not seen():
                     if time.monotonic() > deadline:
                         raise AssertionError(f'Guest did not report {marker!r}')
                     if selector.select(0.2):
@@ -69,21 +71,52 @@ def check_media(direct, boot, fixture, fs):
                         if not chunk:
                             raise AssertionError('Guest ended prematurely')
                         output.extend(chunk)
+            sequence = 0
+            def command(line):
+                # BusyBox ash has a finite interactive line buffer. Send bounded
+                # commands individually, waiting for a full output line (not echo).
+                nonlocal sequence
+                sequence += 1
+                marker = f'KERN8_TEST_COMMAND_{sequence}'
+                guest.stdin.write(f'{line}; echo {marker}\n'.encode())
+                guest.stdin.flush()
+                wait(marker.encode(), exact=True)
             try:
                 wait(b'Offline local console;')
                 mount = 'kern8-mount /dev/vda' if fs == 'vfat' else 'kern8-mount --type ext4 /dev/vda'
                 wrong = 'ext4' if fs == 'vfat' else 'vfat'
-                guest.stdin.write(
-                    (f'kern8-drivers; if kern8-mount --type unknown /dev/vda; then echo INVALID_TYPE_ACCEPTED; '
-                     f'else echo INVALID_TYPE_REFUSED; fi; '
-                     f'if kern8-mount --type {wrong} /dev/vda; then echo WRONG_TYPE_ACCEPTED; '
-                     f'else echo WRONG_TYPE_REFUSED; fi; '
-                     f'if grep -q " /models " /proc/mounts; then echo UNEXPECTED_MOUNT; poweroff -f; fi; '
-                     f'{mount} && grep " /models " /proc/mounts && '
-                     f'kern8-run /models/tiny.gguf {digest} --ctx 128 --threads 1 --tokens 20 --ids '
-                     '"Once upon a time" && echo STORAGE_TEST_OK; '
-                     f'if {mount}; then echo STACKED_MOUNT_ACCEPTED; else echo STACKED_MOUNT_REFUSED; fi; '
-                     'poweroff -f\n').encode())
+                command('kern8-drivers; '
+                        'if kern8-mount --type unknown /dev/vda; then echo INVALID_TYPE_ACCEPTED; '
+                        'else echo INVALID_TYPE_REFUSED; fi; '
+                        f'if kern8-mount --type {wrong} /dev/vda; then echo WRONG_TYPE_ACCEPTED; '
+                        'else echo WRONG_TYPE_REFUSED; fi; '
+                        'if grep -q " /models " /proc/mounts; then echo UNEXPECTED_MOUNT; poweroff -f; fi')
+                command(f'if kern8-stage /models/tiny.gguf {digest}; then echo STAGE_UNMOUNTED_ACCEPTED; '
+                        'elif [ "$?" -eq 2 ]; then echo STAGE_UNMOUNTED_REFUSED; fi')
+                command(f'{mount} && grep " /models " /proc/mounts && '
+                        f'kern8-run /models/tiny.gguf {digest} --ctx 128 --threads 1 --tokens 20 --ids '
+                        '"Once upon a time" && echo STORAGE_TEST_OK; '
+                        f'if {mount}; then echo STACKED_MOUNT_ACCEPTED; else echo STACKED_MOUNT_REFUSED; fi')
+                command(f'if kern8-stage /models/../fixture/tiny.gguf {digest}; then echo STAGE_ESCAPE_ACCEPTED; '
+                        'elif [ "$?" -eq 2 ]; then echo STAGE_ESCAPE_REFUSED; fi; '
+                        f'if kern8-stage --max-mib 0 /models/tiny.gguf {digest}; then echo STAGE_ZERO_ACCEPTED; '
+                        'elif [ "$?" -eq 2 ]; then echo STAGE_ZERO_REFUSED; fi')
+                command(f'if kern8-stage --max-mib 1 /models/tiny.gguf {digest}; then echo STAGE_CAP_ACCEPTED; '
+                        'elif [ "$?" -eq 6 ]; then echo STAGE_CAP_REFUSED; fi; '
+                        f'if kern8-stage /models/tiny.gguf {"0"*64}; then echo STAGE_HASH_ACCEPTED; '
+                        'elif [ "$?" -eq 3 ]; then echo STAGE_HASH_REFUSED; fi; '
+                        'if grep -q " /ram-model " /proc/mounts; then echo STAGE_PARTIAL_MOUNT; poweroff -f; fi')
+                stage = 'kern8-stage --max-mib 2' if fs == 'vfat' else 'kern8-stage'
+                command(f'{stage} /models/tiny.gguf {digest} && grep " /ram-model " /proc/mounts && echo STAGE_OK; '
+                        f'if kern8-stage /models/tiny.gguf {digest}; then echo STAGE_REPLACED; '
+                        'elif [ "$?" -eq 2 ]; then echo STAGE_REPLACE_REFUSED; fi')
+                command('umount /models && ! grep -q " /models " /proc/mounts && echo SOURCE_UNMOUNTED; '
+                        'if echo invalid >> /ram-model/model.gguf; then echo STAGE_WRITABLE; '
+                        'else echo STAGE_READ_ONLY; fi; '
+                        f'kern8-run /ram-model/model.gguf {digest} --ctx 128 --threads 1 --tokens 20 --ids '
+                        '"Once upon a time" && echo RAM_INFERENCE_OK; '
+                        'umount /ram-model && ! grep -q " /ram-model " /proc/mounts && echo STAGE_UNMOUNTED')
+                guest.stdin.write(b'poweroff -f\n')
                 guest.stdin.flush()
                 wait(b'Power down')
                 guest.wait(timeout=10)
@@ -107,7 +140,23 @@ def check_media(direct, boot, fixture, fs):
             raise AssertionError('External media inference did not complete as expected')
         if media_digest(image) != before:
             raise AssertionError('External model media was modified')
-        print(f'Read-only external {fs} media inference passed; SHA256 unchanged')
+        ram_mounts = [line.split()[3].split(',') for line in lines
+                      if line.startswith('tmpfs /ram-model tmpfs ')]
+        # Linux rounds the byte cap to a whole page. Confirm the tmpfs ceiling
+        # remains the fixture size rounded up to 4 KiB (x86-64 guest).
+        cap_kib = (fixture.stat().st_size + 4095) // 4096 * 4
+        if (not {'STAGE_UNMOUNTED_REFUSED', 'STAGE_ESCAPE_REFUSED', 'STAGE_ZERO_REFUSED',
+                 'STAGE_CAP_REFUSED', 'STAGE_HASH_REFUSED', 'STAGE_OK',
+                 'STAGE_REPLACE_REFUSED', 'SOURCE_UNMOUNTED', 'STAGE_READ_ONLY',
+                 'RAM_INFERENCE_OK', 'STAGE_UNMOUNTED'} <= set(lines) or
+                {'STAGE_UNMOUNTED_ACCEPTED', 'STAGE_ESCAPE_ACCEPTED', 'STAGE_ZERO_ACCEPTED',
+                 'STAGE_CAP_ACCEPTED', 'STAGE_HASH_ACCEPTED', 'STAGE_PARTIAL_MOUNT',
+                 'STAGE_REPLACED', 'STAGE_WRITABLE'} & set(lines) or
+                len(ram_mounts) != 1 or
+                not {'ro', 'nosuid', 'nodev', 'noexec', f'size={cap_kib}k'} <= set(ram_mounts[0]) or
+                sum(line.strip() == TOKENS for line in lines) != 2):
+            raise AssertionError('RAM staging or offline inference did not complete as expected')
+        print(f'Read-only external {fs} media and detached RAM inference passed; SHA256 unchanged')
 
 
 def main():
