@@ -118,13 +118,17 @@ def main():
             (root/d).mkdir(mode=0o755)
         shutil.copyfile(a.busybox,root/'bin/busybox'); (root/'bin/busybox').chmod(0o755)
         for app in APPLETS: (root/'bin'/app).symlink_to('busybox')
-        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest','kern8-stage'):
+        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest','kern8-stage','kern8-home'):
             dest = root/name if name=='init' else root/'bin'/name
             shutil.copyfile(HERE/name,dest); dest.chmod(0o755)
         lite_sources=['cli.c','core.c','lite.c','gguf.c','spm.c','math.c','workers.c']
         cmd(a.cc,'-O2','-std=c17','-Wall','-Wextra','-Wpedantic','-static','-I'+str(ROOT/'include'),
             *(ROOT/'native'/s for s in lite_sources),'-pthread','-lm','-o',root/'bin/k8lite')
         (root/'bin/k8lite').chmod(0o755)
+        cmd(a.cc,'-O2','-std=c17','-Wall','-Wextra','-Wpedantic','-Werror','-static',
+            '-I'+str(ROOT/'include'), HERE/'home.c',
+            *(ROOT/'native'/s for s in lite_sources[1:]),'-pthread','-lm','-o',root/'bin/k8home')
+        (root/'bin/k8home').chmod(0o755)
         add_modules(a.modules,root,a.modinfo,a.depmod)
         if a.fixture: shutil.copyfile(a.fixture,root/'fixture/tiny.gguf')
         pack(root,a.out/'initrd.gz')

@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+umask 077
+case "$#" in 1|3) ;; *) echo 'Usage: kern8-home SPACE [ABSOLUTE_MODEL SHA256]' >&2; exit 2;; esac
+space=$1
+case "$space" in ''|*[!a-zA-Z0-9_-]*) exit 2;; esac
+[ "${#space}" -le 32 ] || exit 2
+mkdir -p /run/home
+cd /run/home
+if [ "$#" = 1 ]; then exec /bin/k8home "$space"; fi
+# Use the same hash and guest admission checks as the standalone CLI.
+exec /bin/kern8-run "$2" "$3" --home "$space"

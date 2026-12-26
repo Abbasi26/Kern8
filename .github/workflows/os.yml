@@ -25,6 +25,10 @@ jobs:
           apt-get download "$pkg"
           dpkg-deb -x linux-image-*.deb kernel
           curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
+      - name: Native workspace and tool policy
+        run: |
+          cc -Iinclude -O1 -g -std=c17 -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -no-pie os/test-home.c -o /tmp/test-home
+          UBSAN_OPTIONS=halt_on_error=1 /tmp/test-home
       - name: Build twice with different umasks and boot in QEMU
         run: |
           set -- --kernel kernel/boot/vmlinuz-* --modules kernel/usr/lib/modules/* --busybox /usr/bin/busybox --efi /usr/lib/systemd/boot/efi/systemd-bootx64.efi --fixture tiny.gguf

@@ -1,0 +1,59 @@
+/* Replace only the generator in the agent loop. QEMU separately exercises real weights. */
+#define HOME_TEST
+#include "home.c"
+#include <assert.h>
+
+static int turn;
+static const char *replies[]={"CALC 17 * 23","NOTE answer 391","TASK unsafe x","/bin/sh"};
+int k8n_tokenize(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap,uint32_t *n) {
+    (void)e;(void)chat;(void)ids;(void)cap;
+    if (turn==1) assert(strstr(s,"Tool data: 391"));
+    assert(strstr(s,"P owner Test"));
+    *n=1;
+    return 0;
+}
+int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
+                 k8n_emit emit_fn,k8n_poll poll,void *user,k8n_stats *stats) {
+    (void)e;(void)ids;(void)n;(void)limit;(void)poll;
+    const char *s=replies[turn++];
+    stats->eos=1;
+    return emit_fn(user,0,s,(uint32_t)strlen(s));
+}
+void k8n_reset(k8n_engine *e) {(void)e;}
+static void run(const char *text) {
+    char buf[LINE];
+    strcpy(buf,text);
+    assert(command(buf));
+}
+int main(void) {
+    char dir[]="/tmp/k8test-XXXXXX";
+    assert(mkdtemp(dir) && !chdir(dir));
+    engine=(k8n_engine *)(void *)&turn;
+    run("pin owner Test");
+    run("agent multiply");
+    assert(turn==2 && data.count==1 && *pending);
+    run("accept");
+    assert(data.count==2 && !strcmp(data.entries[1].text,"391"));
+    run("agent propose");
+    run("reject");
+    run("accept");
+    assert(data.count==2);
+    run("agent shell");
+    assert(!*pending && data.count==2);
+    run("task call Call supplier");
+    run("snapshot");
+    run("done call");
+    assert(data.entries[2].kind=='D');
+    run("restore");
+    assert(data.entries[2].kind=='T');
+    book copy={0};
+    assert(load_book("state",&copy,0) && copy.count==3);
+    assert(!edit("note","owner overwrite") && !edit("task","../x no"));
+    char out[OUT];
+    assert(!calc("9223372036854775807 + 1",out));
+    assert(!calc("-9223372036854775808 / -1",out));
+    assert(!calc("1 / 0",out) && !calc("1+2x",out));
+    assert(!printable("\033[31m") && !printable("\300\200") && printable("Grüße"));
+    assert(!unlink("snapshot") && !unlink("state") && !chdir("/") && !rmdir(dir));
+    puts("Agent read, propose, accept, reject, isolation and restore OK");
+}
