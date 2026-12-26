@@ -38,3 +38,22 @@ jobs:
           python3 os/build.py "$@" --out bootfiles
           python3 os/uefi-image.py bootfiles test.img --size-mib 64 --selftest
           python3 os/test-boot.py bootfiles --uefi-image test.img --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd --media-fixture tiny.gguf --exfat --pxelinux /usr/lib/PXELINUX/pxelinux.0 --ldlinux /usr/lib/syslinux/modules/bios/ldlinux.c32
+  home:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          make k8home CFLAGS="-O3 -std=c17 -Wall -Wextra -Wpedantic -Werror"
+          python3 os/test-workspace.py ./k8home
+          python3 scripts/engine_lab.py download --key tiny
+          python3 os/test-model.py ./k8home models/*.gguf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kern8-Home-Linux-x64
+          path: |
+            k8home
+            docs/OS.md
+            docs/HOME.md

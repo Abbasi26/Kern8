@@ -1,0 +1,28 @@
+"""Run real pinned TinyLlama in the resident Q4 process. Report tool use separately."""
+from pathlib import Path
+import os
+import subprocess as sp
+import sys
+import tempfile
+
+exe = Path(sys.argv[1]).resolve()
+model = Path(sys.argv[2]).resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    doc = Path(tmp)/"guide.txt"
+    doc.write_text("Site PC17 is Bonn.\n", encoding="utf-8")
+    sp.run([exe,"desk","ingest",doc,"guide"],cwd=tmp,check=True)
+    env = dict(os.environ,K8_HOME_KV="q4")
+    cmd = [exe,"desk",model,"1024"]
+    refused = sp.run(cmd[:-1]+["32"],env=env,cwd=tmp,capture_output=True,timeout=60)
+    assert refused.returncode==6, refused
+    run = sp.run(cmd,env=env,cwd=tmp,text=True,capture_output=True,timeout=300,check=True,
+                 input="status\nraw Once upon a time\nraw Once upon a time\n"
+                       "based guide_1 Where is PC17?\nreset\n"
+                       "agent Reply with the exact command CALC 17 * 23\nreject\nquit\n")
+    print(run.stdout)
+    assert "model=loaded ctx=2048 kv=3 kv_bytes=19126272" in run.stdout
+    assert "reused=4 generated=8" in run.stdout
+    assert "SOURCE [guide_1] Site PC17 is Bonn." in run.stdout
+    assert run.stdout.count("USAGE prompt=")>=4 and "ERR inference" not in run.stdout
+    assert (Path(tmp)/"desk/state").read_text()=="K8HOME1\nR guide_1 Site PC17 is Bonn.\nEND\n"
+    print("Calculator actually called:", "TOOL 391\n" in run.stdout)

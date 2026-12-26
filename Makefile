@@ -30,7 +30,7 @@ integration: k8local libkern8.so libk8live.so test_live
 	python3 tests/service.py
 	python3 tests/agents.py
 clean:
-	rm -f k8lite-cuda $(CUDA_OBJ) k8native k8lite libk8native.so libk8lite.so test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
+	rm -f k8home k8lite-cuda $(CUDA_OBJ) k8native k8lite libk8native.so libk8lite.so test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
 
 LIVE_SRC = src/backend.c src/live.c src/queue.c
 LIVE_HDR = src/json_text.h include/k8_live.h include/k8_queue.h
@@ -62,3 +62,7 @@ native/%.cuda.o: native/%.c $(NATIVE_HDR) native/lite.h native/kblocks.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DK8_CUDA -c $< -o $@
 k8lite-cuda: native/kernels.cu $(CUDA_OBJ) native/lite.h native/kblocks.h
 	$(NVCC) -std=c++17 -arch=$(CUDA_ARCH) -O3 -DK8_CUDA -Iinclude $< $(CUDA_OBJ) -Xcompiler -pthread -o $@
+
+# POSIX local workspace, same sources as the RAM guest.
+k8home: os/home.c $(LITE_SRC) $(NATIVE_HDR) native/lite.h native/kblocks.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(filter %.c,$^) -pthread -lm -o $@

@@ -28,3 +28,4 @@ dist/
 /engine/
 /k8lite-cuda
 *.cuda.o
+/k8home
