@@ -58,6 +58,7 @@ jobs:
           ./quality scale.gguf
           ./quality tiny.gguf
           python3 tests/tokenizer.py libk8lite.so tiny.gguf
+          python3 tests/rope_calls.py tiny.gguf
           python3 tests/decoder.py k8lite k8native
           cc -std=c17 -O1 -g -DK8_SCALAR -fsanitize=address,undefined -no-pie -Iinclude native/{core,lite,cli,math,spm,gguf,workers}.c -pthread -lm -o instrumented
           UBSAN_OPTIONS=halt_on_error=1 python3 tests/decoder.py instrumented

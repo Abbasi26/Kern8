@@ -11,6 +11,9 @@ static unsigned max_vector(const lite *m) {
 static uint64_t matrix_bytes(const matrix *w) {
     return w->stride*w->rows;
 }
+static unsigned work_floats(const lite *m) {
+    return 6*m->dim+2*m->ff+m->vocab+3*m->width/2;
+}
 /* Estimate exactly the explicit payloads, not malloc/page rounding or driver
    bookkeeping. Keep the whole mapped file in the RAM estimate even on GPU:
    there is no residency guarantee and the loader does not release that map. */
@@ -23,7 +26,7 @@ static void footprint(k8n_engine *e,lite *m,unsigned n) {
     while (table_size<2*m->vocab) table_size*=2;
     p->host_aux_bytes=sizeof *e+sizeof *m+(uint64_t)m->vocab*sizeof(piece)+
         (uint64_t)table_size*sizeof(unsigned)+(uint64_t)m->depth*sizeof(layer)+
-        (uint64_t)(6*m->dim+2*m->ff+m->vocab)*sizeof(float)+
+        (uint64_t)work_floats(m)*sizeof(float)+
         (uint64_t)p->context*sizeof(int32_t)+lite_team_bytes(n);
     p->tokenizer_peak_bytes=lite_tokenizer_peak(m,e->limited ? p->context : 0);
 }
@@ -146,8 +149,10 @@ int engine_start(k8n_engine *e,const char *file) {
     if (e->plan_only) return 0;
     m->keys=calloc(m->depth,m->layer_bytes);
     m->values=calloc(m->depth,m->layer_bytes);
-    m->work=calloc(6*m->dim+2*m->ff+m->vocab,sizeof(float));
+    m->work=calloc(work_floats(m),sizeof(float));
     if (!m->keys || !m->values || !m->work) return K8N_BACKEND;
+    float *freq=m->work+6*m->dim+2*m->ff+m->vocab;
+    for (unsigned i=0;i<m->width;i+=2) freq[i/2]=powf(m->base,-(float)i/m->width);
     if (n>1) m->team=lite_team(n);
     if (!m->team && e->cfg.threads>1) return K8N_BACKEND;
     e->cfg.threads=m->team ? n : 1;
@@ -199,10 +204,15 @@ static void rms(lite *m,const matrix *w,const float *in,float *out) {
     const float *weights=(const float *)w->p;
     for (unsigned i=0;i<m->dim;++i) out[i]=in[i]*scale*weights[i];
 }
-static void rotate(lite *m,unsigned pos,float *q,float *k) {
+static void rope_angles(lite *m,unsigned pos,const float *freq,float *angles) {
     for (unsigned i=0;i<m->width;i+=2) {
-        float angle=pos*powf(m->base,-(float)i/m->width);
-        float c=cosf(angle),s=sinf(angle);
+        float angle=pos*freq[i/2];
+        angles[i]=cosf(angle);angles[i+1]=sinf(angle);
+    }
+}
+static void rotate(lite *m,const float *angles,float *q,float *k) {
+    for (unsigned i=0;i<m->width;i+=2) {
+        float c=angles[i],s=angles[i+1];
         for (unsigned j=i;j<m->dim;j+=m->width) {
             float x=q[j];
             q[j]=c*x-s*q[j+1];q[j+1]=s*x+c*q[j+1];
@@ -266,13 +276,16 @@ static int forward(k8n_engine *e,unsigned pos,int32_t token,int32_t *pred) {
     unsigned d=m->dim;
     float *x=m->work,*a=x+d,*q=a+d,*k=q+d,*v=k+d,*y=v+d;
     float *gate=y+d,*up=gate+m->ff,*logits=up+m->ff;
+    const float *freq=logits+m->vocab;
+    float *angles=logits+m->vocab+m->width/2;
+    rope_angles(m,pos,freq,angles);
     if (pos+1>m->high_water) m->high_water=pos+1;
     lite_expand(&m->embedding,(unsigned)token,x);
     for (unsigned l=0;l<m->depth;++l) {
         layer *b=&m->blocks[l];
         rms(m,&b->an,x,a);
         if (!mul(m,&b->q,a,q) || !mul(m,&b->k,a,k) || !mul(m,&b->v,a,v)) return K8N_BACKEND;
-        rotate(m,pos,q,k);
+        rotate(m,angles,q,k);
         attention(m,e->info.kv,l*m->layer_bytes,pos,q,k,v,a);
         if (!mul(m,&b->o,a,y)) return K8N_BACKEND;
         for (unsigned i=0;i<d;++i) x[i]+=y[i];
