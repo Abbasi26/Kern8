@@ -79,6 +79,42 @@ class Pressure:
         return {"pressure":True}
 
 
+def routed(backend, started, resume):
+    """Run the same two-slot HTTP scenario with either transport."""
+    started.clear()
+    resume.clear()
+    runtime = Runtime(backend, workers=2, policy="fifo", routing="cache_aware",
+                      routing_block_size=4, routing_slack=0)
+    with Server(0, runtime, KEY) as srv:
+        thread = threading.Thread(target=srv.serve_forever)
+        thread.start()
+        client = Client(KEY, srv.server_port, timeout=5)
+
+        def submit(text):
+            return client.request("POST", "jobs", dict(prompt=text, max_tokens=8))["id"]
+
+        try:
+            assert client.wait(submit("hold warm"), 5)["slot"] == 0
+            active = submit("hold")
+            assert started.wait(5)
+            assert client.request("GET", "jobs/" + active)["slot"] == 0
+            # Slot 0 has a hit but is busy. Slot 1 gets the new, longer prefix.
+            other = client.wait(submit("hold next"), 5)
+            assert other["state"] == "done" and other["slot"] == 1
+            resume.set()
+            assert client.wait(active, 5)["state"] == "done"
+            hit = client.wait(submit("hold next!"), 5)
+            assert hit["state"] == "done" and hit["slot"] == 1
+            state = client.request("GET", "status")
+            assert state["routing"] == "cache_aware" and state["policy"] == "fifo"
+            assert all(s["load"] == 0 and s["cached_blocks"] for s in state["slots"])
+        finally:
+            resume.set()
+            srv.shutdown()
+            thread.join()
+            runtime.close()
+
+
 def run(port, real=False, workers=1, pressure=False):
     runtime = Runtime(Backend(port, 15000), capacity=16, workers=workers, policy="edf_prefix", retention=2,
                       monitor=Pressure() if pressure else None)
@@ -278,5 +314,6 @@ if __name__ == "__main__":
                 run(fixture.server_port)
                 run(fixture.server_port, workers=2)
                 run(fixture.server_port, workers=2, pressure=True)
+                routed(Backend(fixture.server_port, 15000), ready, release)
             finally:
                 fixture.shutdown()

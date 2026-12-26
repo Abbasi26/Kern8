@@ -24,6 +24,7 @@ test: all
 	./test_robust
 	./k8demo
 	CC="$(CC)" python3 tests/check_probe.py
+	python3 tests/test_routing.py
 integration: k8local libkern8.so libk8live.so test_live
 	./test_live
 	python3 tests/check.py
