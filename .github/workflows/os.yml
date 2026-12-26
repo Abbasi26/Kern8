@@ -1,0 +1,34 @@
+name: Kern8 OS boot
+on:
+  workflow_dispatch:
+  push:
+    paths: ['os/**', 'native/**', 'include/k8_engine.h', '.github/workflows/os.yml']
+  pull_request:
+    paths: ['os/**', 'native/**', 'include/k8_engine.h', '.github/workflows/os.yml']
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Debian kernel and emulation tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential python3 curl ca-certificates busybox-static kmod qemu-system-x86 qemu-system-data seabios ipxe-qemu systemd-boot-efi dosfstools mtools fdisk ovmf exfatprogs e2fsprogs pxelinux syslinux-common
+          pkg=$(apt-cache depends linux-image-amd64 | awk '/Depends: linux-image-[0-9]/{print $2;exit}')
+          test -n "$pkg"
+          apt-get download "$pkg"
+          dpkg-deb -x linux-image-*.deb kernel
+          curl -fsSL --retry 4 https://huggingface.co/ggml-org/models-moved/resolve/7ae2acaf51ef0706af00804d8fdd6ae9e70829ae/tinyllamas/stories260K.gguf -o tiny.gguf
+      - name: Build twice with different umasks and boot in QEMU
+        run: |
+          set -- --kernel kernel/boot/vmlinuz-* --modules kernel/usr/lib/modules/* --busybox /usr/bin/busybox --efi /usr/lib/systemd/boot/efi/systemd-bootx64.efi --fixture tiny.gguf
+          python3 os/test-reproducible.py "$@"
+          python3 os/build.py "$@" --out bootfiles
+          python3 os/uefi-image.py bootfiles test.img --size-mib 64 --selftest
+          python3 os/test-boot.py bootfiles --uefi-image test.img --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd --media-fixture tiny.gguf --exfat --pxelinux /usr/lib/PXELINUX/pxelinux.0 --ldlinux /usr/lib/syslinux/modules/bios/ldlinux.c32
