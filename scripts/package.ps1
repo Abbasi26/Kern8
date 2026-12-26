@@ -29,7 +29,7 @@ foreach ($Name in @('curl','cjson','zlib')) {
 }
 Get-ChildItem $Dir
 New-Item -ItemType Directory -Path "$Dir\scripts" -Force | Out-Null
-Copy-Item -LiteralPath "$Root\scripts\engine_lab.py","$Root\scripts\live_benchmark.py","$Root\scripts\benchmark.py" -Destination "$Dir\scripts"
+Copy-Item -LiteralPath "$Root\scripts\engine_lab.py","$Root\scripts\live_benchmark.py","$Root\scripts\benchmark.py","$Root\scripts\routing_benchmark.py" -Destination "$Dir\scripts"
 Push-Location -LiteralPath $Dir
 try {
     Remove-Item Env:VCPKG_ROOT -ErrorAction SilentlyContinue

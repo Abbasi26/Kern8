@@ -10,6 +10,25 @@ Die Frist beginnt vor dem Lesen des HTTP-Bodys. Sie beeinflusst die Auswahl, bee
 
 Pro Slot beginnen die Schätzungen mit 250 Eingabe- und 20 Ausgabetokens/s, 50 ms Aufschlag sowie 80 Prozent Präfixnutzung. Über --prefill, --decode, --overhead und --reuse überschreibbar. Hinreichend große Zeitmessungen gehen mit 25 Prozent Gewicht in die Raten ein. Bei mindestens 32 gemeinsamen Tokens geht die beobachtete Wiederverwendung mit 50 Prozent Gewicht ein. Fehlende Telemetrie senkt dann die Annahme. Kalibrierung, Verlauf und Tokens verbleiben im Prozessspeicher.
 
+## Slot-Routing
+
+Mit `python -m kern8 serve --backend 8080 --workers 4 --routing cache_aware` einen lokalen Server mit mindestens vier Slots nutzen. Die Zuordnung erfolgt nach der Tokenisierung. Innerhalb des Slots wählt weiterhin `k8_choose` gemäß `--policy`.
+
+| `--routing` | Zuordnung |
+|---|---|
+| `off` (Standard) | Jeder freie Slot sieht alle bereiten Aufträge. |
+| `round_robin` | Reihum in der Reihenfolge der abgeschlossenen Vorbereitung. |
+| `cache_only` | Längstes gespeichertes Präfix, bei Gleichstand geringste Last, dann kleinster Slot-Index. |
+| `cache_aware` | Dieselbe Auswahl unter Slots, deren Last vor der Zuweisung höchstens um `--routing-slack` über dem Minimum liegt. |
+
+Die Last zählt laufende und zugeordnete wartende Aufträge. `--routing-slack 1` (0–64) erlaubt bei einem freien Slot noch einen Auftrag auf einem Slot mit Last 1. Bei Last 2 scheidet dieser aus. Mit 0 kommen nur Slots mit minimaler Last infrage. Auch bei voller Belegung bleibt der am wenigsten belastete Slot wählbar.
+
+Pro Slot speichert der Dienst nach erfolgreicher Generierung Fingerabdrücke vollständiger Präfixe in Schritten von `--routing-block-size 16` Tokens. `--routing-blocks 256` begrenzt die Anzahl pro Slot (beide Optionen 1–32768). Bei Platzmangel entfallen die am längsten ungenutzten Blöcke zuerst. Ohne Token-IDs dienen Rollen und Text in UTF-8 als Ersatz. Der Index schätzt die Wiederverwendung. Die tatsächliche Belegung des KV-Caches kann abweichen. Bei aktivem Routing meldet `/v1/status` die Methode und je Slot `online`, `load` und `cached_blocks`.
+
+Bei Fehler oder Abbruch einer laufenden Anfrage verwirft der Slot seine Präfixannahmen. Andere verfügbare Slots übernehmen wartende Aufträge. Fällt der letzte Worker aus, enden offene Anfragen mit einem Fehler. Die Altersgrenze `--max-wait` gilt slotübergreifend und kann eine Zuordnung aufheben.
+
+Die [Simulation](../results/ROUTING.md) läuft mit `python3 scripts/routing_benchmark.py` ohne Modell oder GPU. Bei Seed 2070 erreicht `cache_aware` 90,60 % Wiederverwendung gegenüber 92,08 % mit `cache_only`. Der größte Auftragsanteil pro Slot sinkt von 70,12 % auf 27,69 %. Der Vorteil hängt davon ab, auf wie vielen Slots das häufige Präfix bereits vorliegt. Mit `--seed 2065` fällt der Anteil nur von 28,56 % auf 27,98 %.
+
 ## Gerätespeicher
 
 Beim verwalteten Start ruft Kern8 llama-server mit einem lokalen GGUF, --offline, festem Gesamtkontext, getrennten Slots und --fit on auf. Der Backendparameter --fit-target erhält den Wert von --reserve in MiB. llama.cpp bestimmt die Platzierung der Gewichte. --context 4096 --workers 2 fordert zusammen 8.192 Tokens an. Zunächst mit einem Slot testen. Ein zweiter Slot erhöht den möglichen Speicherbedarf. Den RAM-Promptcache kann --cache-ram in MiB aktivieren. Dann ist die letzte Eingabe nur ein Näherungswert für die tatsächliche Wiederverwendung.

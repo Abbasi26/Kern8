@@ -22,6 +22,8 @@
 
 Kern8 nimmt interaktive Fragen und Hintergrundaufträge gleichzeitig an. Der C17-Kern plant die nächsten Aufrufe, verarbeitet den Tokenstream von llama.cpp und korrigiert seine Laufzeitschätzung nach jeder Antwort. Eine lokale Weboberfläche, ein Kommandozeilenprogramm, eine HTTP-API und ein MCP-Adapter nutzen dieselbe Warteschlange.
 
+Mit `--workers 4 --routing cache_aware` berücksichtigt die [Slot-Zuordnung](docs/LIVE.md#slot-routing) gemeinsame Prompt-Präfixe und die Last pro Slot. Standard ist `off`. [Vergleich der drei Routing-Verfahren ohne Modell](results/ROUTING.md).
+
 **Für einen Rechner und einen vertrauenswürdigen Benutzer.** Das Modell bleibt in einem lokalen llama-server geladen. Zum Start gehören ein eigener llama-server, ein passendes GGUF-Modell und Python 3.10 oder neuer. Der Python-Dienst verwendet nur die Standardbibliothek. Die native Bibliothek braucht libcurl und cJSON. Kein Modell-Download beim Start.
 
 ## Windows x64
