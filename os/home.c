@@ -238,6 +238,9 @@ static int infer(const char *prompt,unsigned limit,int single) {
     while (*s==' ') ++s;
     size_t len=strlen(s);
     while (len && s[len-1]==' ') s[--len]=0;
+    if (single && !a.stop && !stats.eos && stats.generated==limit) {
+        puts("ERR truncated line");return 0;
+    }
     strcpy(last,s);
     if (!single) printf("MODEL %s\n",last);
     printf("USAGE prompt=%u reused=%u generated=%u us=%" PRIu64 "\n",
@@ -247,8 +250,8 @@ static int infer(const char *prompt,unsigned limit,int single) {
 /* The model has a deliberately smaller vocabulary than the operator.
    Proposals never modify state. Only the next operator command may commit. */
 static int tool(const char *text,char *out) {
-    if (!strncmp(text,"CALC ",5)) {
-        if (!calc(text+5,out)) strcpy(out,"invalid calculation");
+    if (!strncmp(text,"CALC ",5) || text[0]=='=') {
+        if (!calc(text+(text[0]=='='?1:5),out)) strcpy(out,"invalid calculation");
     } else if (!strncmp(text,"GET ",4) && key_ok(text+4)) query("get",text+4,out);
     else if (!strncmp(text,"FIND ",5) && text[5]) query("find",text+5,out);
     else if (!strcmp(text,"TASKS")) query("tasks","",out);
@@ -274,9 +277,9 @@ static void ask(const char *question,int tools) {
     }
     const char *rules=tools ?
         "Return a final answer or one exact command: GET key, FIND word, TASKS, "
-        "CALC integer op integer, NOTE key text, TASK key text.\n"
-        "User: What is 6 * 9?\nAssistant: CALC 6 * 9\n"
-        "User: What is 43 + 8?\nAssistant: CALC 43 + 8\n":"";
+        "= integer op integer, NOTE key text, TASK key text.\n"
+        "User: What is 6 * 9?\nAssistant: = 6 * 9\n"
+        "User: What is 43 + 8?\nAssistant: = 43 + 8\n":"";
     snprintf(prompt,sizeof prompt,"%sMemory: %s\n%sUser: %s\nAssistant:",rules,pins,previous,question);
     previous[0]=0;
     for (unsigned step=0;step<3;++step) {
@@ -285,7 +288,7 @@ static void ask(const char *question,int tools) {
         printf("MODEL %s\n",last);
         if (!tool(last,result)) break;
         printf("TOOL %s\n",result);
-        if (!strncmp(last,"CALC ",5)) return;
+        if (!strncmp(last,"CALC ",5) || last[0]=='=') return;
         if (step==2) {puts("ERR tool limit");return;}
         size_t used=strlen(prompt);
         int n=snprintf(prompt+used,sizeof prompt-used," %s\nTool data: %s\nAssistant:",last,result);

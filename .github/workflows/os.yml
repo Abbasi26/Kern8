@@ -71,3 +71,16 @@ jobs:
           cd dist/Kern8-OS
           sha256sum -c image.sha256
           test -s bootfiles/initrd.gz
+  windows-launcher:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: |
+          $tokens = $errors = $null
+          $script = (Resolve-Path .\Build-Kern8OS.ps1).Path
+          $null = [Management.Automation.Language.Parser]::ParseFile($script, [ref]$tokens, [ref]$errors)
+          if ($errors.Count) { throw $errors[0] }

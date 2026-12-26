@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
     print(run.stdout)
     assert "model=loaded ctx=2048 kv=3 kv_bytes=19126272" in run.stdout
     assert "reused=4 generated=8" in run.stdout
+    assert "EXTRACT [guide_1] Bonn" in run.stdout
     assert "SOURCE [guide_1] Site PC17 is Bonn." in run.stdout
     assert run.stdout.count("USAGE prompt=")>=4 and "ERR inference" not in run.stdout
     assert (Path(tmp)/"desk/state").read_text()=="K8HOME1\nR guide_1 Site PC17 is Bonn.\nEND\n"

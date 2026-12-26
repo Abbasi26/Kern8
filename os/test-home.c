@@ -52,6 +52,8 @@ int main(void) {
     assert(load_book("state",&copy,0) && copy.count==3);
     assert(!edit("note","owner overwrite") && !edit("task","../x no"));
     char out[OUT];
+    assert(tool("= 29 * 37",out) && !strcmp(out,"1073"));
+    assert(!tool("CAUC 29 * 37",out) && !*pending);
     assert(!calc("9223372036854775807 + 1",out));
     assert(!calc("-9223372036854775808 / -1",out));
     assert(!calc("1 / 0",out) && !calc("1+2x",out));
