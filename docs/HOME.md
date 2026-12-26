@@ -172,3 +172,22 @@ Ausschalten nach synchronisiertem Export und Aushängen, unabhängige
 Prüfung der exportierten Dateibytes, ein frischer Start und Import bei
 unverändertem Modellmedium. Dies belegt keine Wiederherstellung nach
 abruptem Stromausfall oder Funktion auf physischen USB-Medien.
+
+### Arbeitsbereich gezielt durchsuchen
+
+`browse KIND OFFSET [TEXT]` zeigt bis zu acht vollständige Einträge
+mit dem Gesamtumfang aller Treffer. KIND ist `all`, `notes`, `pins`,
+`todo` (offene Aufgaben), `done` oder `sources`. Start bei OFFSET 0,
+anschließend den Wert aus `PAGE ... next=...` verwenden, bis `next=end`.
+Optionaler TEXT ist eine exakte, groß-/kleinschreibungsabhängige
+Teilzeichenfolge in Schlüssel oder Text. Zum Beispiel:
+
+~~~text
+browse sources 0 Bonn
+browse sources 8 Bonn
+browse todo 0
+~~~
+
+Nur der Betreiber kann diese Seitenansicht aufrufen; das Modell erhält
+keinen neuen Werkzeugzugang. Die Suche verändert keine Daten. Nach einer
+Änderung des Arbeitsbereichs erneut mit OFFSET 0 beginnen.

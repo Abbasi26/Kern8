@@ -58,6 +58,7 @@ int main(void) {
     assert(data.count==3 && !strcmp(data.entries[0].text,"Corrected"));
     assert(data.entries[0].kind=='P' && !*previous && !*last && resets==before+1);
     assert(!tool("UPDATE owner unauthorized",last) && !*pending);
+    assert(!tool("BROWSE all 0",last) && !*pending);
     assert(!strcmp(data.entries[0].text,"Corrected"));
     char out[OUT];
     char expr[LINE];
