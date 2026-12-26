@@ -82,6 +82,13 @@ printf '%s\n' "$changed" | grep -qx 'T audit New check'
 printf 'get site\nquit\n' | kern8-home demo | grep -qx 'P site Berlin'
 printf 'restore\nquit\n' | kern8-home demo | grep -qx 'OK saved'
 echo 'KERN8 HOME UPDATE PASS'
+context=$(printf 'task verify Inspect\nraw Once upon a time\nraw Once upon a time\ndone verify\nraw Once upon a time\nget verify\nsnapshot\nraw Once upon a time\nopen verify\nraw Once upon a time\nquit\n' |
+          kern8-home context /fixture/tiny.gguf "$expected")
+printf '%s\n' "$context"
+printf '%s\n' "$context" | grep -qx 'D verify Inspect'
+usage=$(printf '%s\n' "$context" | sed -n 's/^USAGE prompt=5 reused=\([0-9]*\) generated=8 .*/\1/p')
+[ "$usage" = "$(printf '0\n4\n0\n4\n0')" ]
+echo 'KERN8 HOME CONTEXT PASS'
 digest=$(kern8-vault export demo /tmp/test.k8)
 digest=${digest%% *}
 if kern8-vault export demo /tmp/test.k8; then exit 1; fi
