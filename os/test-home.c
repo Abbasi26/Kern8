@@ -52,6 +52,11 @@ int main(void) {
     assert(load_book("state",&copy,0) && copy.count==3);
     assert(!edit("note","owner overwrite") && !edit("task","../x no"));
     char out[OUT];
+    char expr[LINE];
+    assert(expression("What is 29 * 37?",expr) && !strcmp(expr,"29 * 37"));
+    assert(expression("Was ist -12 + 7?",expr) && !strcmp(expr,"-12 + 7"));
+    assert(!expression("1+2 and 3+4",expr));
+    assert(!expression("5.20+2",expr));
     assert(tool("= 29 * 37",out) && !strcmp(out,"1073"));
     assert(!tool("CAUC 29 * 37",out) && !*pending);
     assert(!calc("9223372036854775807 + 1",out));

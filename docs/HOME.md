@@ -1,0 +1,128 @@
+# Kern8 Home
+
+Home ist die native C17-Arbeitsumgebung für Kern8 OS und Linux x86-64. Notizen, Aufgaben, Textsuche, Rechner und Sicherungen funktionieren offline ohne Modell. Mit einem kompatiblen GGUF bleibt der Lite-Decoder in derselben Sitzung geladen. Die Anwendungen benötigen im Gast weder Python noch einen HTTP-Server.
+
+**Speicherort.** Im Gast liegt die Arbeit in /run/home auf dem 16-MiB-RAM-Dateisystem. Die Daten bleiben beim Verlassen von Home erhalten und gehen beim Ausschalten verloren. Für dauerhafte Daten vor dem Abschalten auf ein ausdrücklich bereitgestelltes, beschreibbares Medium exportieren. Das normale Modellmedium bleibt schreibgeschützt. Auf dem Linux-Host bleibt das Arbeitsverzeichnis auf seinem jeweiligen Dateisystem erhalten.
+
+## Ausprobieren ohne Neustart
+
+Unter Linux im Quellverzeichnis `make k8home` ausführen oder im [erfolgreichen OS-Lauf](https://github.com/Abbasi26/Kern8/actions/workflows/os.yml) das Artefakt Kern8-Home-Linux-x64 entpacken und `chmod +x k8home` ausführen. Für einen Test in einem eigenen Benutzerverzeichnis:
+
+~~~sh
+bin="$PWD/k8home"
+mkdir -p "$HOME/kern8-local"
+cd "$HOME/kern8-local"
+"$bin" projekt
+~~~
+
+Jetzt in Home eingeben. Die ersten beiden Befehle legen Erinnerungen an. Nur angeheftete Informationen gehen automatisch in ask und agent ein.
+
+~~~text
+pin language Antworte auf Deutsch
+note device PC17 steht in Bonn
+task review Prüfe den Standort von PC17
+calc 17 * 23
+snapshot
+done review
+tasks
+restore
+find PC17
+status
+quit
+~~~
+
+Erwartet werden 391 und nach dem Wiederherstellen wieder die offene Aufgabe. Ein zweiter Start desselben Arbeitsbereichs liest den letzten gespeicherten Stand.
+
+## Eigenes Betriebssystem bauen
+
+Im [Quellverzeichnis](https://github.com/Abbasi26/Kern8) mit Docker für Linux-Container auf x86-64. Der Build lädt Debian trixie sowie die Build-Pakete und einen Kernel aus dem Distributionsarchiv. Keine Gewichte im Image. Keine privilegierten Container, keine physischen Laufwerke. Einen frischen Quellordner ohne private Dateien und ein eigenes leeres Ausgabeverzeichnis verwenden. Nur das Ausgabeziel ist beschreibbar. Das Skript os/build-container.sh ausschließlich im Wegwerfcontainer ausführen.
+
+Windows PowerShell 5.1 mit laufendem Docker Desktop im Linux-Modus:
+
+~~~powershell
+.\Build-Kern8OS.ps1
+~~~
+
+Linux mit Docker:
+
+~~~sh
+mkdir dist
+docker run --rm --platform linux/amd64 \
+  --mount "type=bind,src=$PWD,dst=/src,readonly" \
+  --mount "type=bind,src=$PWD/dist,dst=/out" \
+  debian:trixie sh /src/os/build-container.sh
+~~~
+
+Das Ziel ist `dist/Kern8-OS/kern8.img` mit UEFI-Systempartition und daneben `bootfiles`. Das Image besitzt keine signierte Bootkette. Zuerst eine isolierte VM verwenden. Für einen schnellen Direktstart unter Linux mit QEMU im Quellverzeichnis:
+
+~~~sh
+qemu-system-x86_64 -m 512 -smp 2 -display none -serial stdio -monitor none -nic none \
+  -kernel dist/Kern8-OS/bootfiles/vmlinuz -initrd dist/Kern8-OS/bootfiles/initrd.gz \
+  -append 'quiet console=ttyS0,115200'
+~~~
+
+Am Gastprompt `kern8-home projekt` aufrufen. Nach `quit` beendet `poweroff -f` die VM. Die 512 MiB reichen zum Testen der Apps. Für das 1,1B-Modell mehr RAM einplanen, beispielsweise 2 GiB Gast-RAM, und ein separates Modellmedium anhängen. Details zu externen Medien, UEFI, PXE und Build ohne Docker in [OS.md](OS.md).
+
+## Modell und Dokumente verbinden
+
+Für den erprobten Weg [TinyLlama Q4_K_M](https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/blob/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf) und eine Textdatei guide.txt mit der Zeile `Site PC17 is Bonn.` auf ein vertrauenswürdiges Modellmedium legen. Als Dateinamen für das Modell hier tinyllama.gguf verwenden. Im Gast das tatsächlich erkannte Gerät einsetzen. Beispiel für ein FAT-Dateisystem auf der ersten virtio-Partition:
+
+~~~sh
+kern8-drivers
+kern8-mount /dev/vda1
+kern8-vault ingest projekt /models/guide.txt guide
+kern8-home --q4 projekt /models/tinyllama.gguf 9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0
+~~~
+
+Das Gastskript prüft den SHA-256-Wert und zieht 64 MiB vom verfügbaren RAM als Reserve ab. Die Schätzung umfasst die gemappte Modelldatei und geplante Decoder-Daten. Sie ist keine harte Betriebssystemgrenze. Das Medium während der Sitzung unverändert lassen. --q4 wählt den hybriden KV-Cache. Ohne diesen Schalter entscheidet der Planer. Maximal 2.048 Kontextpositionen, bei kleineren Modellen entsprechend weniger.
+
+Unter Linux ohne Gast zuerst die Modelldatei selbst prüfen. Die native Host-Binärdatei erwartet absolute Dateipfade und ein positives RAM-Budget in MiB. Sie führt keine eigene Hashprüfung durch.
+
+~~~sh
+model=/absoluter/pfad/tinyllama.gguf
+echo "9fecc3b3cd76bba89d504f29b616eedf7da85b96540e490ca5824d3f7d2776a0  $model" | sha256sum -c - &&
+  K8_HOME_KV=q4 "$bin" projekt "$model" 1024
+~~~
+
+Für eine eigene Quelle vor dem Start `"$bin" projekt ingest /absoluter/pfad/guide.txt guide` ausführen. In Home:
+
+~~~text
+status
+get guide_1
+based guide_1 Where is PC17?
+agent 17 * 23
+agent What is 29 * 37?
+ask What do you know about this workplace?
+reset
+quit
+~~~
+
+## Anwendungen und Grenzen
+
+| Funktion | Bedienung und Verhalten |
+|---|---|
+| Gedächtnis | pin, note und task erhalten einen Schlüssel und Text. Neue Schlüssel überschreiben nie vorhandene. delete KEY entfernt einen Eintrag. |
+| Aufgaben | tasks, done KEY und open KEY. T bedeutet offen und D erledigt. |
+| Dokumente | ingest liest höchstens 64 KiB Text, UTF-8 ohne Steuerzeichen, eine Zeile pro Eintrag, auch die letzte Zeile mit Zeilenumbruch. Leerzeilen zählen für die Nummerierung. Fehler oder doppelte Schlüssel verwerfen den gesamten Import. |
+| Suche | get KEY und find TEXT suchen exakt bzw. als Teilzeichenfolge mit Groß- und Kleinschreibung. list zeigt Einträge bis zur Ausgabegrenze. |
+| Quellen | based KEY QUESTION bindet genau eine importierte Zeile ein. Nur ein darin wörtlich vorkommender Auszug erscheint als EXTRACT, sonst UNKNOWN. Eine Textübereinstimmung garantiert keine fachliche Richtigkeit. |
+| Rechner | calc und agent mit einem expliziten Ausdruck rechnen in C mit vorzeichenbehafteten 64-Bit-Ganzzahlen. Eine Operation aus +, -, *, / oder %. Division schneidet Richtung null ab. Überlauf und Division durch null werden abgelehnt. |
+| Gespräch | raw setzt Text für acht Tokens fort. ask gibt bis zu 96 Tokens aus. Eine kurze vorangegangene Frage und Antwort bleiben im Prozess, solange sie zusammen ins Verlaufsfeld passen. reset leert den Gesprächskontext. Bei Fehler 3 Kontext durch reset oder weniger Pins reduzieren. |
+| Modellwerkzeuge | agent erlaubt maximal drei Modellschritte. GET, FIND und TASKS lesen den Arbeitsbereich. CALC oder = rechnet lokal. NOTE und TASK erzeugen Vorschläge. Nur das unmittelbar folgende accept speichert. reject oder jeder andere Befehl verwirft den Vorschlag. Bei einer einzelnen Ganzzahlrechnung in der Frage verwendet Home nach Auswahl des Rechners den Originalausdruck (INPUT). Das Modell kann Befehle falsch wählen. DIRECT CALC ist eine direkte Benutzereingabe, TOOL eine tatsächlich vom Modell angeforderte Aktion. |
+| Zustand | snapshot ersetzt den einen Rücksetzpunkt. restore ersetzt den Inhalt des Arbeitsbereichs durch den Rücksetzpunkt. Eine zweite gleichzeitige Home-Sitzung für denselben Namen wird abgewiesen. |
+
+Pro Arbeitsbereich 128 Einträge mit je 512 Textbytes. Namen und Schlüssel bestehen aus 1 bis 32 ASCII-Buchstaben, Ziffern, Bindestrichen oder Unterstrichen. Dokumentpräfixe dürfen maximal 24 Zeichen lang sein. Speicheränderungen werden zuerst in eine temporäre Datei geschrieben und nach erfolgreichem Schreiben per Umbenennung veröffentlicht. Gespräch und KV-Cache sind kein Bestandteil der Sicherung.
+
+## Betreiberfunktionen
+
+Beispiel außerhalb von Home im Gast. /tmp dient hier ausschließlich dem Funktionstest, auch dieser Pfad liegt im RAM.
+
+~~~sh
+kern8-vault export projekt /tmp/projekt.k8
+kern8-vault import kopie /tmp/projekt.k8 HIER_DEN_SHA256_EINSETZEN
+kern8-home kopie
+~~~
+
+Der Export erzeugt eine neue Klartextdatei und zeigt die Prüfsumme an. Für eine unabhängige Prüfung die Prüfsumme separat aufbewahren. Der Gastimport prüft die Kopie vor dem Einlesen. Bestehende Exportdateien und gefüllte Ziele werden nicht überschrieben. Der Linux-Host kann mit `"$bin" projekt export /pfad/neu.k8` und `"$bin" kopie import /pfad/neu.k8` arbeiten. Hier die Datei selbst vor dem Import prüfen.
+
+**Vertrauensgrenze.** Der Gast ist eine lokale Einzelbenutzerumgebung mit Root-Konsole. Die Anwendung trennt die erlaubten Modellaktionen vom Befehlsinterpreter. Sie bietet keine Prozess-Sandbox und keine Mandantentrennung. Alle Einträge im ausgewählten Arbeitsbereich können über Modellwerkzeuge gelesen werden. Keine Geheimnisse, fremden Binärdateien oder unkontrollierten Medien verwenden. Kein Netzwerkzugriff, kein automatisches Beschreiben von Datenträgern und keine GPU im Gast.

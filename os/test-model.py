@@ -27,4 +27,5 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run.stdout.count("USAGE prompt=")>=4 and "ERR inference" not in run.stdout
     assert (Path(tmp)/"desk/state").read_text()=="K8HOME1\nR guide_1 Site PC17 is Bonn.\nEND\n"
     assert "DIRECT CALC 391" in run.stdout and "guide_2" not in run.stdout
-    print("Model requested correct arithmetic:", "TOOL 1073\n" in run.stdout)
+    assert "INPUT 29 * 37\nTOOL 1073\n" in run.stdout
+    print("Model selected arithmetic; native operands and result verified")

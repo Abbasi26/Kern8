@@ -263,6 +263,19 @@ static int tool(const char *text,char *out) {
     } else return 0;
     return 1;
 }
+/* For a single expression in a question the model selects the calculator,
+   but the original operands are authoritative. Never guess across two spans. */
+static int expression(const char *q,char *dest) {
+    const char *start=strpbrk(q,"0123456789");
+    if (!start) return 0;
+    while (start>q && strchr("+-",start[-1])) --start;
+    const char *end=start+strspn(start,"0123456789 +-*/%");
+    if (strpbrk(end,"0123456789") || end-start>=LINE) return 0;
+    while (end>start && end[-1]==' ') --end;
+    memcpy(dest,start,(size_t)(end-start));
+    dest[end-start]=0;
+    return strpbrk(dest+1,"+-*/%")!=NULL;
+}
 static void ask(const char *question,int tools) {
     char pins[OUT],prompt[4*OUT],result[OUT];
     if (tools && (!strncmp(question,"CALC ",5) ||
@@ -286,6 +299,14 @@ static void ask(const char *question,int tools) {
         if (!infer(prompt,96,tools)) return;
         if (!tools) break;
         printf("MODEL %s\n",last);
+        char expr[LINE];
+        if ((last[0]=='=' || !strncmp(last,"CALC ",5)) && strpbrk(question,"0123456789")) {
+            if (!expression(question,expr)) {puts("ERR ambiguous expression");return;}
+            printf("INPUT %s\n",expr);
+            if (calc(expr,result)) printf("TOOL %s\n",result);
+            else puts("ERR calculation");
+            return;
+        }
         if (!tool(last,result)) break;
         printf("TOOL %s\n",result);
         if (!strncmp(last,"CALC ",5) || last[0]=='=') return;
