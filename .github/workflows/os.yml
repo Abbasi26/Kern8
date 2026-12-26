@@ -57,3 +57,17 @@ jobs:
             k8home
             docs/OS.md
             docs/HOME.md
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build a fresh local image without embedded weights
+        run: |
+          mkdir dist
+          docker run --rm --platform linux/amd64 --mount "type=bind,src=$PWD,dst=/src,readonly" --mount "type=bind,src=$PWD/dist,dst=/out" debian:trixie sh /src/os/build-container.sh
+          cd dist/Kern8-OS
+          sha256sum -c image.sha256
+          test -s bootfiles/initrd.gz

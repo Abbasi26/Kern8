@@ -4,10 +4,10 @@
 #include <assert.h>
 
 static int turn;
-static const char *replies[]={"CALC 17 * 23","NOTE answer 391","TASK unsafe x","/bin/sh"};
+static const char *replies[]={"GET owner","NOTE answer 391","TASK unsafe x","/bin/sh"};
 int k8n_tokenize(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap,uint32_t *n) {
     (void)e;(void)chat;(void)ids;(void)cap;
-    if (turn==1) assert(strstr(s,"Tool data: 391"));
+    if (turn==1) assert(strstr(s,"Tool data: P owner Test"));
     assert(strstr(s,"P owner Test"));
     *n=1;
     return 0;
@@ -30,7 +30,9 @@ int main(void) {
     assert(mkdtemp(dir) && !chdir(dir));
     engine=(k8n_engine *)(void *)&turn;
     run("pin owner Test");
-    run("agent multiply");
+    run("agent 17 * 23");
+    assert(!turn);
+    run("agent read owner");
     assert(turn==2 && data.count==1 && *pending);
     run("accept");
     assert(data.count==2 && !strcmp(data.entries[1].text,"391"));

@@ -18,11 +18,12 @@ with tempfile.TemporaryDirectory() as tmp:
     run = sp.run(cmd,env=env,cwd=tmp,text=True,capture_output=True,timeout=300,check=True,
                  input="status\nraw Once upon a time\nraw Once upon a time\n"
                        "based guide_1 Where is PC17?\nreset\n"
-                       "agent Reply with the exact command CALC 17 * 23\nreject\nquit\n")
+                       "agent 17 * 23\nagent What is 29 * 37?\nreject\nquit\n")
     print(run.stdout)
     assert "model=loaded ctx=2048 kv=3 kv_bytes=19126272" in run.stdout
     assert "reused=4 generated=8" in run.stdout
     assert "SOURCE [guide_1] Site PC17 is Bonn." in run.stdout
     assert run.stdout.count("USAGE prompt=")>=4 and "ERR inference" not in run.stdout
     assert (Path(tmp)/"desk/state").read_text()=="K8HOME1\nR guide_1 Site PC17 is Bonn.\nEND\n"
-    print("Calculator actually called:", "TOOL 391\n" in run.stdout)
+    assert "DIRECT CALC 391" in run.stdout and "guide_2" not in run.stdout
+    print("Model requested correct arithmetic:", "TOOL 1073\n" in run.stdout)

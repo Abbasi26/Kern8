@@ -205,33 +205,43 @@ static void query(const char *op,const char *arg,char *out) {
     }
     if (!used) strcpy(out,"(empty)");
 }
-typedef struct { char s[OUT]; size_t len; } answer;
+typedef struct { char s[OUT]; size_t len; int single,stop; } answer;
 static int emit(void *ctx,int32_t id,const char *p,uint32_t n) {
     (void)id;
     answer *a=ctx;
-    if (n>=OUT-a->len || memchr(p,0,n)) return 1;
+    if (a->single) {
+        while (!a->len && n && (*p=='\r' || *p=='\n')) {++p;--n;}
+        for (uint32_t j=0;j<n;++j) {
+            if (p[j]=='\r' || p[j]=='\n') {a->stop=1;n=j;break;}
+        }
+    }
+    if (n>=OUT-a->len || memchr(p,0,n)) {a->stop=0;return 1;}
     memcpy(a->s+a->len,p,n);
     a->len+=n;
-    return 0;
+    return a->stop;
 }
-static int infer(const char *prompt,unsigned limit) {
+static int infer(const char *prompt,unsigned limit,int single) {
     int32_t ids[CTX];
     uint32_t n=0;
     k8n_stats stats={.size=sizeof stats};
-    answer a={0};
+    answer a={.single=single};
     last[0]=0;
     if (!engine) {puts("ERR no model");return 0;}
     int rc=k8n_tokenize(engine,prompt,0,ids,mem.context,&n);
     if (!rc) rc=k8n_generate(engine,ids,n,limit,emit,NULL,&a,&stats);
+    if (rc==K8N_CANCELLED && a.stop) rc=0;
     if (rc) {printf("ERR inference %d\n",rc);return 0;}
     for (size_t j=0;j<a.len;++j)
         if (strchr("\r\n\t",a.s[j])) a.s[j]=' ';
     if (!printable(a.s)) {puts("ERR invalid model text");return 0;}
     char *s=a.s;
     while (*s==' ') ++s;
+    size_t len=strlen(s);
+    while (len && s[len-1]==' ') s[--len]=0;
     strcpy(last,s);
-    printf("MODEL %s\nUSAGE prompt=%u reused=%u generated=%u us=%" PRIu64 "\n",
-           last,stats.prompt,stats.reused,stats.generated,stats.total_us);
+    if (!single) printf("MODEL %s\n",last);
+    printf("USAGE prompt=%u reused=%u generated=%u us=%" PRIu64 "\n",
+           stats.prompt,stats.reused,stats.generated,stats.total_us);
     return 1;
 }
 /* The model has a deliberately smaller vocabulary than the operator.
@@ -252,19 +262,30 @@ static int tool(const char *text,char *out) {
 }
 static void ask(const char *question,int tools) {
     char pins[OUT],prompt[4*OUT],result[OUT];
+    if (tools && (!strncmp(question,"CALC ",5) ||
+                  (*question && !question[strspn(question,"0123456789 +-*/%")]))) {
+        if (calc(question[0]=='C'?question+5:question,result)) printf("DIRECT CALC %s\n",result);
+        else puts("ERR calculation");
+        return;
+    }
     query("pins","",pins);
     if (strlen(pins)>=OUT-KEY-VALUE-12) {
         puts("ERR excessive pinned context");return;
     }
     const char *rules=tools ?
         "Return a final answer or one exact command: GET key, FIND word, TASKS, "
-        "CALC integer op integer, NOTE key text, TASK key text.\n":"";
+        "CALC integer op integer, NOTE key text, TASK key text.\n"
+        "User: What is 6 * 9?\nAssistant: CALC 6 * 9\n"
+        "User: What is 43 + 8?\nAssistant: CALC 43 + 8\n":"";
     snprintf(prompt,sizeof prompt,"%sMemory: %s\n%sUser: %s\nAssistant:",rules,pins,previous,question);
     previous[0]=0;
     for (unsigned step=0;step<3;++step) {
-        if (!infer(prompt,96)) return;
-        if (!tools || !tool(last,result)) break;
+        if (!infer(prompt,96,tools)) return;
+        if (!tools) break;
+        printf("MODEL %s\n",last);
+        if (!tool(last,result)) break;
         printf("TOOL %s\n",result);
+        if (!strncmp(last,"CALC ",5)) return;
         if (step==2) {puts("ERR tool limit");return;}
         size_t used=strlen(prompt);
         int n=snprintf(prompt+used,sizeof prompt-used," %s\nTool data: %s\nAssistant:",last,result);
@@ -290,7 +311,11 @@ static void based(char *args) {
         "Answer from this single quoted source only. If absent say UNKNOWN.\n"
         "Source [%s]: %s\nQuestion: %s\nAnswer:",r->key,r->text,q);
     printf("SOURCE [%s] %s\n",r->key,r->text);
-    infer(prompt,96);
+    if (!infer(prompt,96,1)) return;
+    size_t n=strlen(last);
+    if (n && last[n-1]=='.') last[--n]=0;
+    if (n && strstr(r->text,last)) printf("EXTRACT [%s] %s\n",r->key,last);
+    else puts("UNKNOWN");
 }
 static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
@@ -328,7 +353,7 @@ static int command(char *s) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
     else if (!strcmp(s,"based")) based(arg);
-    else if (!strcmp(s,"raw") && *arg) infer(arg,8);
+    else if (!strcmp(s,"raw") && *arg) infer(arg,8,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
     else if (edit(s,arg)) {
         if (!strcmp(s,"restore") || !strcmp(s,"delete")) {
