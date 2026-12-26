@@ -29,6 +29,13 @@ def run(exe, args, prompts=cases, file=model, code=0):
 def verify(exe):
     baseline, info, stats = run(exe, [])
     assert baseline[0] == baseline[1] == expected
+    # The five prompt tokens plus twenty output slots fit exactly. The
+    # final prediction occupies history[context-1], not an extra KV row.
+    for opts in ([], ['--draft', '8'], ['--tune']):
+        exact, _, counts = run(exe, ['--ctx', '25', *opts], [prompt, prompt])
+        assert exact == [expected, expected]
+        assert counts[-1]['reused'] == 4
+        run(exe, ['--ctx', '24', *opts], [prompt], code=3)
     assert stats[1]['reused'] == 4 and stats[2]['reused'] == 4
     cold, _, counts = run(exe, ['--cold'])
     assert cold == baseline and not any(s['reused'] for s in counts)

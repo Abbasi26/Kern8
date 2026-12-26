@@ -6,6 +6,15 @@ if [ ! -f /fixture/tiny.gguf ]; then echo 'No fixture embedded' >&2; exit 1; fi
 actual=$(kern8-run /fixture/tiny.gguf "$expected" --ctx 128 --threads 1 --tokens 20 --ids 'Once upon a time')
 printf 'fixture tokens: %s\n' "$actual"
 [ "$(printf '%s' "$actual" | sed 's/ *$//')" = '432 383 286 261 376 298 315 421 395 317 426 338 401 396 267 337 410 408 419 292' ]
+# Exactly five input plus twenty output slots must fit in context 25.
+boundary=$(kern8-run /fixture/tiny.gguf "$expected" --ctx 25 --threads 1 --tokens 20 --ids 'Once upon a time')
+[ "$actual" = "$boundary" ]
+if kern8-run /fixture/tiny.gguf "$expected" --ctx 24 --threads 1 --tokens 20 --ids 'Once upon a time'; then
+  echo 'Overfull context accepted' >&2; exit 1
+else
+  [ "$?" -eq 3 ] || exit 1
+fi
+echo 'KERN8 OS EXACT CONTEXT GUARDED'
 if kern8-run /fixture/tiny.gguf $(printf '%064d' 0) --tokens 1 'Test'; then
   echo 'Wrong digest accepted' >&2; exit 1
 else
