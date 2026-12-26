@@ -34,8 +34,12 @@ int main(void) {
     assert(!turn);
     run("agent read owner");
     assert(turn==2 && data.count==1 && *pending);
+    strcpy(previous,"User: stale");
+    strcpy(last,"stale");
+    int accepted_before=resets;
     run("accept");
     assert(data.count==2 && !strcmp(data.entries[1].text,"391"));
+    assert(!*previous && !*last && resets==accepted_before+1);
     run("agent propose");
     run("reject");
     run("accept");
@@ -60,6 +64,22 @@ int main(void) {
     assert(!tool("UPDATE owner unauthorized",last) && !*pending);
     assert(!tool("BROWSE all 0",last) && !*pending);
     assert(!strcmp(data.entries[0].text,"Corrected"));
+    const char *mutations[]={"note n New note","pin p New pin","task t New task",
+                              "done t","open t","delete t","restore"};
+    for (unsigned j=0;j<sizeof mutations/sizeof *mutations;++j) {
+        strcpy(previous,"User: stale");
+        strcpy(last,"stale");
+        before=resets;
+        run(mutations[j]);
+        assert(!*previous && !*last && resets==before+1);
+    }
+    strcpy(previous,"User: current");
+    strcpy(last,"current");
+    before=resets;
+    run("get owner");
+    run("snapshot");
+    run("done missing");
+    assert(!strcmp(previous,"User: current") && !strcmp(last,"current") && resets==before);
     char out[OUT];
     char expr[LINE];
     assert(expression("What is 29 * 37?",expr) && !strcmp(expr,"29 * 37"));

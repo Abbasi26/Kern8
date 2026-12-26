@@ -141,6 +141,12 @@ static int ingest(const char *path,const char *prefix) {
     return 0;
 }
 #endif
+/* Committed workspace mutations invalidate earlier answers and their KV
+   prefix, including model proposals accepted by the operator. */
+static void clear_context(void) {
+    previous[0]=last[0]=0;
+    if (engine) k8n_reset(engine);
+}
 static int edit(const char *op,const char *args) {
     book next=data;
     int i=lookup(&next,args);
@@ -171,6 +177,7 @@ static int edit(const char *op,const char *args) {
     }
     if (!save("state",&next)) return 0;
     data=next;
+    clear_context();
     return 1;
 }
 static int number(const char *s,long long *v,const char **end) {
@@ -412,8 +419,7 @@ static int command(char *s) {
                data.count,CAP,engine?"loaded":"none",mem.context,mem.kv,mem.kv_bytes,mem.host_required_bytes);
     else if (!strcmp(s,"reject")) puts("OK discarded");
     else if (!strcmp(s,"reset")) {
-        previous[0]=last[0]=0;
-        if (engine) k8n_reset(engine);
+        clear_context();
         puts("OK context cleared");
     } else if (!strcmp(s,"snapshot") && !*arg) puts(save("snapshot",&data)?"OK snapshot":"ERR snapshot");
     else if ((!strcmp(s,"list") || !strcmp(s,"tasks")) && !*arg) {
@@ -426,10 +432,6 @@ static int command(char *s) {
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
     else if (edit(s,arg)) {
-        if (!strcmp(s,"restore") || !strcmp(s,"delete") || !strcmp(s,"update")) {
-            previous[0]=last[0]=0;
-            if (engine) k8n_reset(engine);
-        }
         puts("OK saved");
     } else puts("ERR command or storage");
     return 1;
