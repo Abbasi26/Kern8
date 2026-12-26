@@ -49,3 +49,15 @@ with tempfile.TemporaryDirectory() as tmp:
     out = home("full",stdin=entries+b"status\n")
     assert out.count("OK saved") == 128 and "used=128/128" in out and "ERR" in out
 print("Workspace process, lock, storage, quotas and transfer checks OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"test.txt"
+    doc.write_bytes(b"first\r\n\nsite Bonn\n")
+    home("book","ingest",doc,"manual")
+    out = home("book",stdin=b"find Bonn\nbased manual_3 Where?\nbased none Where?\n")
+    assert "SOURCE [manual_3] site Bonn" in out and "ERR missing source" in out
+    doc.write_bytes(b"changed\n"+b"a"*513+b"\n")
+    home("book","ingest",doc,"bad",status=2)
+    assert "changed" not in home("book",stdin=b"list\n")
+print("Atomic document import and source selection OK")

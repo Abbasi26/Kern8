@@ -84,3 +84,12 @@ kern8-vault import clone /tmp/test.k8 "$digest"
 if kern8-vault import clone /tmp/test.k8 "$digest"; then exit 1; fi
 printf 'get site\nquit\n' | kern8-home clone | grep -qx 'P site Bonn'
 echo 'KERN8 VAULT TRANSFER PASS'
+printf 'Example\n\nLocation Bonn\n' > /tmp/guide.txt
+kern8-vault ingest docs /tmp/guide.txt guide
+lookup=$(printf 'find Bonn\nstatus\nraw Once upon a time\nquit\n' |
+         kern8-home --q4 docs /fixture/tiny.gguf "$expected")
+printf '%s\n' "$lookup"
+printf '%s\n' "$lookup" | grep -qx 'R guide_3 Location Bonn'
+printf '%s\n' "$lookup" | grep -q 'model=loaded .* kv=3 '
+printf '%s\n' "$lookup" | grep -q '^USAGE prompt=5 reused=0 generated=8 '
+echo 'KERN8 HOME Q4 DOCUMENT PASS'

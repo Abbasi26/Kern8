@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import struct
 import subprocess as sp
 import tempfile
 import lzma
@@ -25,6 +26,28 @@ def digest(path):
 
 def cmd(*args, **kw):
     return sp.run([str(x) for x in args], check=True, **kw)
+
+
+def check_busybox(path):
+    """The guest has neither a dynamic loader nor external applets."""
+    with path.open('rb') as binary:
+        header = binary.read(64)
+        if (len(header) != 64 or header[:6] != b'\x7fELF\x02\x01' or
+                struct.unpack_from('<H', header, 18)[0] != 62):
+            raise ValueError('Expected a Linux x86-64 ELF BusyBox')
+        offset, = struct.unpack_from('<Q', header, 32)
+        size, count = struct.unpack_from('<HH', header, 54)
+        if size != 56 or not 1 <= count <= 1024:
+            raise ValueError('Invalid BusyBox program header table')
+        binary.seek(offset)
+        for _ in range(count):
+            entry = binary.read(size)
+            if len(entry) != size or struct.unpack_from('<I', entry)[0] == 3:
+                raise ValueError('Static BusyBox required, no ELF interpreter in guest')
+    names = cmd(path.resolve(), '--list', capture_output=True, text=True).stdout.splitlines()
+    missing = sorted(set(APPLETS).difference(names))
+    if missing:
+        raise ValueError('Missing BusyBox applets: ' + ', '.join(missing))
 
 
 def add_modules(src, root, modinfo, depmod):
@@ -111,6 +134,7 @@ def main():
         p.error('kernel, modules and busybox must be valid local files/directory')
     if a.kernel.name != 'vmlinuz-'+a.modules.name:
         p.error('kernel and module version names must match')
+    check_busybox(a.busybox)
     a.out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='kern8os-') as name:
         root=Path(name)
