@@ -78,8 +78,20 @@ def pack(root, dest):
             write(b'070701'+''.join(f'{v:08x}' for v in fields).encode('ascii'))
             write(n); pad(); write(payload); pad()
         for index,path in enumerate(sorted(root.rglob('*')),1):
+            # The guest's modes are a build property, not the host umask.
+            # Preserve the executable role, never inherit host permission bits.
             mode=path.lstat().st_mode
-            payload=os.readlink(path).encode() if path.is_symlink() else b'' if path.is_dir() else path.read_bytes()
+            if stat.S_ISLNK(mode):
+                mode=stat.S_IFLNK | 0o777
+                payload=os.readlink(path).encode()
+            elif stat.S_ISDIR(mode):
+                mode=stat.S_IFDIR | 0o755
+                payload=b''
+            elif stat.S_ISREG(mode):
+                mode=stat.S_IFREG | (0o755 if mode & stat.S_IXUSR else 0o644)
+                payload=path.read_bytes()
+            else:
+                raise ValueError(f'Unsupported initramfs entry type: {path}')
             entry(index,path.relative_to(root).as_posix(),mode,len(payload),payload)
         entry(index+1,'TRAILER!!!',0,0,b'')
 
@@ -112,6 +124,7 @@ def main():
         lite_sources=['cli.c','core.c','lite.c','gguf.c','spm.c','math.c','workers.c']
         cmd(a.cc,'-O2','-std=c17','-Wall','-Wextra','-Wpedantic','-static','-I'+str(ROOT/'include'),
             *(ROOT/'native'/s for s in lite_sources),'-pthread','-lm','-o',root/'bin/k8lite')
+        (root/'bin/k8lite').chmod(0o755)
         add_modules(a.modules,root,a.modinfo,a.depmod)
         if a.fixture: shutil.copyfile(a.fixture,root/'fixture/tiny.gguf')
         pack(root,a.out/'initrd.gz')
