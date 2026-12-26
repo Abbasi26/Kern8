@@ -83,3 +83,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "D t old" in home("work",stdin=b"restore\nget t\n")
     assert "P p old" in home("work",stdin=b"get p\n")
 print("Atomic operator edits preserve types, source records, persistence and snapshot OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"sources.txt"
+    doc.write_text("".join(f"match source {i:02} " + "x"*480 + "\n" for i in range(19)), encoding="utf-8")
+    home("work", "ingest", doc, "src")
+    home("work", stdin=b"note n match unrelated\npin p match memory\ntask t match pending\ntask d match finished\ndone d\n")
+    state = root/"work/state"
+    original = state.read_bytes()
+    for offset, count, nxt in [(0,8,"8"), (8,8,"16"), (16,3,"end"), (19,0,"end"), (128,0,"end")]:
+        out = home("work", stdin=f"browse sources {offset} match\n".encode())
+        rows = [r for r in out.splitlines() if r.startswith("R ")]
+        assert len(rows)==count
+        assert all(r.startswith(f"R src_{i+1} match source {i:02} ") and r.endswith("x"*480)
+                   for i,r in enumerate(rows,offset))
+        assert f"PAGE offset={offset} shown={count} total=19 next={nxt}" in out
+        assert "unrelated" not in out
+    out = home("work", stdin=b"browse todo 0 match\nbrowse done 0 match\nbrowse pins 0\nbrowse notes 0\nbrowse all 0 no-match\n")
+    assert "T t match pending\nPAGE offset=0 shown=1 total=1 next=end" in out
+    assert "D d match finished\nPAGE offset=0 shown=1 total=1 next=end" in out
+    assert "P p match memory" in out and "N n match unrelated" in out
+    assert "PAGE offset=0 shown=0 total=0 next=end" in out
+    out = home("work", stdin=b"browse source 0\nbrowse all -1\nbrowse all 129\nbrowse all 999999999999999999999\nbrowse all 0x\nbrowse all\n")
+    assert out.count("ERR browse")==6 and state.read_bytes()==original
+print("Bounded source and task paging OK")

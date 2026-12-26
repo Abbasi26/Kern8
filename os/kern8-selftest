@@ -98,4 +98,9 @@ printf '%s\n' "$lookup"
 printf '%s\n' "$lookup" | grep -qx 'R guide_3 Location Bonn'
 printf '%s\n' "$lookup" | grep -q 'model=loaded .* kv=3 '
 printf '%s\n' "$lookup" | grep -q '^USAGE prompt=5 reused=0 generated=8 '
+page=$(printf 'browse sources 0 Bonn\nbrowse sources 1 Bonn\nquit\n' | kern8-home docs)
+printf '%s\n' "$page" | grep -qx 'R guide_3 Location Bonn'
+printf '%s\n' "$page" | grep -qx 'PAGE offset=0 shown=1 total=1 next=end'
+printf '%s\n' "$page" | grep -qx 'PAGE offset=1 shown=0 total=1 next=end'
+echo 'KERN8 HOME BROWSE PASS'
 echo 'KERN8 HOME Q4 DOCUMENT PASS'

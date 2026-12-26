@@ -213,6 +213,42 @@ static void query(const char *op,const char *arg,char *out) {
     }
     if (!used) strcpy(out,"(empty)");
 }
+/* Operator-only bounded paging, separate from the model's tool vocabulary.
+   Count all matches, then show at most eight complete records. */
+static void browse(char *args) {
+    char *offset=strchr(args,' ');
+    if (!offset) goto invalid;
+    *offset++=0;
+    char *term=strchr(offset,' ');
+    if (term) *term++=0;
+    else term=offset+strlen(offset);
+    const char *kinds=NULL;
+    if (!strcmp(args,"all")) kinds="NTDPR";
+    else if (!strcmp(args,"notes")) kinds="N";
+    else if (!strcmp(args,"pins")) kinds="P";
+    else if (!strcmp(args,"todo")) kinds="T";
+    else if (!strcmp(args,"done")) kinds="D";
+    else if (!strcmp(args,"sources")) kinds="R";
+    if (!kinds || !*offset || offset[strspn(offset,"0123456789")]) goto invalid;
+    const char *end;
+    long long skip;
+    if (!number(offset,&skip,&end) || *end || skip<0 || skip>CAP) goto invalid;
+    unsigned matches=0, shown=0;
+    for (unsigned i=0;i<data.count;++i) {
+        const item *r=&data.entries[i];
+        if (!strchr(kinds,r->kind) || (*term && !strstr(r->key,term) && !strstr(r->text,term))) continue;
+        if (matches++<(unsigned)skip || shown==8) continue;
+        printf("%c %s %s\n",r->kind,r->key,r->text);
+        ++shown;
+    }
+    printf("PAGE offset=%lld shown=%u total=%u",skip,shown,matches);
+    if ((unsigned)skip+shown<matches) printf(" next=%u",(unsigned)skip+shown);
+    else printf(" next=end");
+    putchar('\n');
+    return;
+invalid:
+    puts("ERR browse KIND OFFSET [TEXT]");
+}
 typedef struct { char s[OUT]; size_t len; int single,stop; } answer;
 static int emit(void *ctx,int32_t id,const char *p,uint32_t n) {
     (void)id;
@@ -354,6 +390,7 @@ static void help(void) {
          "note KEY TEXT | pin KEY TEXT | task KEY TEXT | done KEY | open KEY\n"
          "get KEY | find TEXT | list | tasks | update KEY TEXT | delete KEY | snapshot | restore\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
+         "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
          "based KEY QUESTION | accept | reject | help | quit");
 }
 static int command(char *s) {
@@ -384,6 +421,7 @@ static int command(char *s) {
     } else if ((!strcmp(s,"find") || !strcmp(s,"get")) && *arg) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
+    else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"based")) based(arg);
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
