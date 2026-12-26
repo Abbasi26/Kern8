@@ -130,7 +130,7 @@ int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
     if (!e || !ids || !emit || !n || !limit || !s || s->size!=sizeof *s) return K8N_INVALID;
     memset(s,0,sizeof *s);
     s->size=sizeof *s;
-    if ((uint64_t)n+limit>=e->info.context) return K8N_CONTEXT;
+    if ((uint64_t)n+limit>e->info.context) return K8N_CONTEXT;
     for (unsigned i=0;i<n;++i) if ((uint32_t)ids[i]>=e->info.vocab) return K8N_INVALID;
     uint64_t start=k8n_clock();
     s->prompt=n;

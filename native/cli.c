@@ -41,7 +41,7 @@ static int collect(void *user,int32_t token,const char *s,uint32_t n) {
     return 0;
 }
 static int tune(k8n_engine *e,const int32_t *ids,unsigned n,unsigned limit) {
-    if ((uint64_t)n+limit>=e->info.context) return K8N_CONTEXT;
+    if ((uint64_t)n+limit>e->info.context) return K8N_CONTEXT;
     unsigned m=limit<32 ? limit : 32;
     sample base={0};
     uint64_t times[2]={0};
