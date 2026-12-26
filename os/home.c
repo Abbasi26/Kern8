@@ -1,0 +1,443 @@
+/* One private workspace. Model output never enters the console command parser. */
+#define _POSIX_C_SOURCE 200809L
+#include "k8_engine.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+enum { CAP=128, KEY=32, VALUE=512, LINE=2048, OUT=8192, CTX=2048 };
+typedef struct { char kind,key[KEY+1],text[VALUE+1]; } item;
+typedef struct { unsigned count; item entries[CAP]; } book;
+static book data;
+static char pending[LINE],last[OUT],previous[LINE];
+static k8n_engine *engine;
+static k8n_memory mem={.size=sizeof mem};
+
+/* Only printable UTF-8. Reject control sequences, overlong encodings and
+   direction overrides. The console renders untrusted output as one line. */
+static int printable(const char *text) {
+    const unsigned char *p=(const unsigned char *)text;
+    while (*p) {
+        unsigned c=*p++;
+        if (c<128) { if (c<32 || c==127) return 0; continue; }
+        if (c<194 || c>244) return 0;
+        unsigned n=c<224 ? 1 : c<240 ? 2 : 3;
+        c&=63u>>n;
+        for (unsigned j=0;j<n;++j) {
+            if ((*p&192)!=128) return 0;
+            c=c*64+(*p++&63);
+        }
+        if (c<160 || (n==2 && c<2048) || (n==3 && c<65536) ||
+            (c>=0xd800 && c<=0xdfff) || c>0x10ffff ||
+            (c>=0x2028 && c<=0x202e) || (c>=0x2066 && c<=0x2069)) return 0;
+    }
+    return 1;
+}
+static int key_ok(const char *k) {
+    return *k && strlen(k)<=KEY &&
+        !k[strspn(k,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")];
+}
+static int lookup(const book *b,const char *k) {
+    for (unsigned i=0;i<b->count;++i)
+        if (!strcmp(k,b->entries[i].key)) return (int)i;
+    return -1;
+}
+static int insert(book *b,char kind,const char *key,const char *value) {
+    if (!key_ok(key) || !*value || strlen(value)>VALUE || !printable(value) ||
+        b->count==CAP || lookup(b,key)>=0) return 0;
+    item *r=&b->entries[b->count++];
+    r->kind=kind;
+    strcpy(r->key,key);
+    strcpy(r->text,value);
+    return 1;
+}
+static int line(FILE *in,char *s,size_t size) {
+    size_t i=0;
+    int c,bad=0;
+    while ((c=getc(in))!=EOF && c!='\n') {
+        if (!c || i+1>=size) bad=1;
+        else s[i++]=(char)c;
+    }
+    if (ferror(in) || bad || (c==EOF && i)) return -1;
+    if (c==EOF) return 0;
+    if (i && s[i-1]=='\r') --i;
+    s[i]=0;
+    return printable(s) ? 1 : -1;
+}
+static int load_book(const char *name,book *b,int empty_ok) {
+    int fd=open(name,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    if (fd<0) return errno==ENOENT && empty_ok;
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size>CAP*LINE) {
+        close(fd); return 0;
+    }
+    FILE *f=fdopen(fd,"r");
+    if (!f) {close(fd);return 0;}
+    char s[LINE];
+    int ok=line(f,s,sizeof s)==1 && !strcmp(s,"K8HOME1");
+    while (ok) {
+        if (line(f,s,sizeof s)!=1) {ok=0;break;}
+        if (!strcmp(s,"END")) {ok=line(f,s,sizeof s)==0;break;}
+        char *sep;
+        if (!s[0] || !strchr("NTDPR",s[0]) || s[1]!=' ' || !(sep=strchr(s+2,' '))) {
+            ok=0;break;
+        }
+        *sep++=0;
+        ok=insert(b,s[0],s+2,sep);
+    }
+    fclose(f);
+    return ok;
+}
+static int write_book(int fd,const book *b) {
+    FILE *f=fdopen(fd,"w");
+    if (!f) {close(fd);return 0;}
+    int ok=fputs("K8HOME1\n",f)>=0;
+    for (unsigned i=0;i<b->count && ok;++i) {
+        const item *r=&b->entries[i];
+        ok=fprintf(f,"%c %s %s\n",r->kind,r->key,r->text)>0;
+    }
+    ok=ok && fputs("END\n",f)>=0 && !fflush(f) && !fsync(fd);
+    return !fclose(f) && ok;
+}
+static int save(const char *name,const book *b) {
+    char tmp[]=".new-XXXXXX";
+    int fd=mkstemp(tmp);
+    if (fd<0) return 0;
+    if (!write_book(fd,b) || rename(tmp,name)) {unlink(tmp);return 0;}
+    return 1;
+}
+#ifndef HOME_TEST
+/* Only an operator may ingest a file. Parse all records before publishing. */
+static int ingest(const char *path,const char *prefix) {
+    if (*path!='/' || !key_ok(prefix) || strlen(prefix)>24) return 2;
+    int fd=open(path,O_NOFOLLOW|O_NONBLOCK|O_RDONLY);
+    if (fd<0) return 2;
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size>65536) {
+        close(fd); return 2;
+    }
+    FILE *f=fdopen(fd,"r");
+    if (!f) {close(fd);return 2;}
+    book next=data;
+    char key[KEY+1],buf[VALUE+2];
+    unsigned row=0;
+    int rc;
+    while ((rc=line(f,buf,sizeof buf))==1) {
+        if (++row>65536) {rc=-1;break;}
+        if (!*buf) continue;
+        snprintf(key,sizeof key,"%s_%u",prefix,row);
+        if (!insert(&next,'R',key,buf)) {rc=-1;break;}
+    }
+    fclose(f);
+    if (rc || next.count==data.count || !save("state",&next)) return 2;
+    printf("Imported %u source lines\n",next.count-data.count);
+    return 0;
+}
+#endif
+static int edit(const char *op,const char *args) {
+    book next=data;
+    int i=lookup(&next,args);
+    if (!strcmp(op,"restore") && !*args) {
+        next.count=0;
+        if (!load_book("snapshot",&next,0)) return 0;
+    } else if (!strcmp(op,"done") || !strcmp(op,"open")) {
+        if (i<0 || !strchr("TD",next.entries[i].kind)) return 0;
+        next.entries[i].kind=op[0]=='d'?'D':'T';
+    } else if (!strcmp(op,"delete")) {
+        if (i<0) return 0;
+        next.entries[i]=next.entries[--next.count];
+    } else {
+        const char *split=strchr(args,' ');
+        if (!split || split-args>KEY) return 0;
+        char k[KEY+1]={0};
+        memcpy(k,args,(size_t)(split-args));
+        char kind=!strcmp(op,"note")?'N':!strcmp(op,"task")?'T':!strcmp(op,"pin")?'P':0;
+        if (!kind || !insert(&next,kind,k,split+1)) return 0;
+    }
+    if (!save("state",&next)) return 0;
+    data=next;
+    return 1;
+}
+static int number(const char *s,long long *v,const char **end) {
+    char *tail;
+    errno=0;
+    *v=strtoll(s,&tail,10);
+    *end=tail;
+    return !errno && tail!=s;
+}
+static int calc(const char *s,char *out) {
+    long long x,y,z;
+    const char *p;
+    if (!number(s,&x,&p) || !*p) return 0;
+    while (*p==' ') ++p;
+    char op=*p;
+    if (!op || !number(p+1,&y,&p) || *p) return 0;
+    switch (op) {
+    case '+': if (__builtin_add_overflow(x,y,&z)) return 0; break;
+    case '-': if (__builtin_sub_overflow(x,y,&z)) return 0; break;
+    case '*': if (__builtin_mul_overflow(x,y,&z)) return 0; break;
+    case '/': case '%':
+        if (!y || (x==LLONG_MIN && y==-1)) return 0;
+        z=op=='/' ? x/y : x%y;
+        break;
+    default: return 0;
+    }
+    snprintf(out,OUT,"%lld",z);
+    return 1;
+}
+static void query(const char *op,const char *arg,char *out) {
+    size_t used=0;
+    for (unsigned i=0;i<data.count;++i) {
+        const item *r=&data.entries[i];
+        if (!strcmp(op,"get") && strcmp(r->key,arg)) continue;
+        if (!strcmp(op,"tasks") && !strchr("TD",r->kind)) continue;
+        if (!strcmp(op,"find") && !strstr(r->key,arg) && !strstr(r->text,arg)) continue;
+        if (!strcmp(op,"pins") && r->kind!='P') continue;
+        if (used+KEY+VALUE+12>=OUT) {strcpy(out+used," [...]");return;}
+        used+=(size_t)sprintf(out+used,"%s%c %s %s",used?" | ":"",r->kind,r->key,r->text);
+    }
+    if (!used) strcpy(out,"(empty)");
+}
+typedef struct { char s[OUT]; size_t len; int single,stop; } answer;
+static int emit(void *ctx,int32_t id,const char *p,uint32_t n) {
+    (void)id;
+    answer *a=ctx;
+    if (a->single) {
+        while (!a->len && n && (*p=='\r' || *p=='\n')) {++p;--n;}
+        for (uint32_t j=0;j<n;++j) {
+            if (p[j]=='\r' || p[j]=='\n') {a->stop=1;n=j;break;}
+        }
+    }
+    if (n>=OUT-a->len || memchr(p,0,n)) {a->stop=0;return 1;}
+    memcpy(a->s+a->len,p,n);
+    a->len+=n;
+    return a->stop;
+}
+static int infer(const char *prompt,unsigned limit,int single) {
+    int32_t ids[CTX];
+    uint32_t n=0;
+    k8n_stats stats={.size=sizeof stats};
+    answer a={.single=single};
+    last[0]=0;
+    if (!engine) {puts("ERR no model");return 0;}
+    int rc=k8n_tokenize(engine,prompt,0,ids,mem.context,&n);
+    if (!rc) rc=k8n_generate(engine,ids,n,limit,emit,NULL,&a,&stats);
+    if (rc==K8N_CANCELLED && a.stop) rc=0;
+    if (rc) {printf("ERR inference %d\n",rc);return 0;}
+    for (size_t j=0;j<a.len;++j)
+        if (strchr("\r\n\t",a.s[j])) a.s[j]=' ';
+    if (!printable(a.s)) {puts("ERR invalid model text");return 0;}
+    char *s=a.s;
+    while (*s==' ') ++s;
+    size_t len=strlen(s);
+    while (len && s[len-1]==' ') s[--len]=0;
+    if (single && !a.stop && !stats.eos && stats.generated==limit) {
+        puts("ERR truncated line");return 0;
+    }
+    strcpy(last,s);
+    if (!single) printf("MODEL %s\n",last);
+    printf("USAGE prompt=%u reused=%u generated=%u us=%" PRIu64 "\n",
+           stats.prompt,stats.reused,stats.generated,stats.total_us);
+    return 1;
+}
+/* The model has a deliberately smaller vocabulary than the operator.
+   Proposals never modify state. Only the next operator command may commit. */
+static int tool(const char *text,char *out) {
+    if (!strncmp(text,"CALC ",5) || text[0]=='=') {
+        if (!calc(text+(text[0]=='='?1:5),out)) strcpy(out,"invalid calculation");
+    } else if (!strncmp(text,"GET ",4) && key_ok(text+4)) query("get",text+4,out);
+    else if (!strncmp(text,"FIND ",5) && text[5]) query("find",text+5,out);
+    else if (!strcmp(text,"TASKS")) query("tasks","",out);
+    else if (!strncmp(text,"NOTE ",5) || !strncmp(text,"TASK ",5)) {
+        if (strlen(text)>=LINE) return 0;
+        strcpy(pending,text);
+        printf("PROPOSAL %s (type accept or reject)\n",pending);
+        return 0;
+    } else return 0;
+    return 1;
+}
+/* For a single expression in a question the model selects the calculator,
+   but the original operands are authoritative. Never guess across two spans. */
+static int expression(const char *q,char *dest) {
+    const char *start=strpbrk(q,"0123456789");
+    if (!start) return 0;
+    while (start>q && strchr("+-",start[-1])) --start;
+    const char *end=start+strspn(start,"0123456789 +-*/%");
+    if (strpbrk(end,"0123456789") || end-start>=LINE) return 0;
+    while (end>start && end[-1]==' ') --end;
+    memcpy(dest,start,(size_t)(end-start));
+    dest[end-start]=0;
+    return strpbrk(dest+1,"+-*/%")!=NULL;
+}
+static void ask(const char *question,int tools) {
+    char pins[OUT],prompt[4*OUT],result[OUT];
+    if (tools && (!strncmp(question,"CALC ",5) ||
+                  (*question && !question[strspn(question,"0123456789 +-*/%")]))) {
+        if (calc(question[0]=='C'?question+5:question,result)) printf("DIRECT CALC %s\n",result);
+        else puts("ERR calculation");
+        return;
+    }
+    query("pins","",pins);
+    if (strlen(pins)>=OUT-KEY-VALUE-12) {
+        puts("ERR excessive pinned context");return;
+    }
+    const char *rules=tools ?
+        "Return a final answer or one exact command: GET key, FIND word, TASKS, "
+        "= integer op integer, NOTE key text, TASK key text.\n"
+        "User: What is 6 * 9?\nAssistant: = 6 * 9\n"
+        "User: What is 43 + 8?\nAssistant: = 43 + 8\n":"";
+    snprintf(prompt,sizeof prompt,"%sMemory: %s\n%sUser: %s\nAssistant:",rules,pins,previous,question);
+    previous[0]=0;
+    for (unsigned step=0;step<3;++step) {
+        if (!infer(prompt,96,tools)) return;
+        if (!tools) break;
+        printf("MODEL %s\n",last);
+        char expr[LINE];
+        if ((last[0]=='=' || !strncmp(last,"CALC ",5)) && strpbrk(question,"0123456789")) {
+            if (!expression(question,expr)) {puts("ERR ambiguous expression");return;}
+            printf("INPUT %s\n",expr);
+            if (calc(expr,result)) printf("TOOL %s\n",result);
+            else puts("ERR calculation");
+            return;
+        }
+        if (!tool(last,result)) break;
+        printf("TOOL %s\n",result);
+        if (!strncmp(last,"CALC ",5) || last[0]=='=') return;
+        if (step==2) {puts("ERR tool limit");return;}
+        size_t used=strlen(prompt);
+        int n=snprintf(prompt+used,sizeof prompt-used," %s\nTool data: %s\nAssistant:",last,result);
+        if (n<0 || (size_t)n>=sizeof prompt-used) {puts("ERR tool context");return;}
+    }
+    if (!*pending && strlen(question)+strlen(last)+32<LINE) {
+        strcpy(previous,"User: ");
+        strcat(previous,question);
+        strcat(previous,"\nAssistant: ");
+        strcat(previous,last);
+        strcat(previous,"\n");
+    }
+}
+static void based(char *args) {
+    char *q=strchr(args,' ');
+    if (!q || !q[1]) {puts("ERR based KEY QUESTION");return;}
+    *q++=0;
+    int i=lookup(&data,args);
+    if (i<0 || data.entries[i].kind!='R') {puts("ERR missing source");return;}
+    const item *r=&data.entries[i];
+    char prompt[LINE+VALUE+256];
+    snprintf(prompt,sizeof prompt,
+        "Answer from this single quoted source only. If absent say UNKNOWN.\n"
+        "Source [%s]: %s\nQuestion: %s\nAnswer:",r->key,r->text,q);
+    printf("SOURCE [%s] %s\n",r->key,r->text);
+    if (!infer(prompt,96,1)) return;
+    size_t n=strlen(last);
+    if (n && last[n-1]=='.') last[--n]=0;
+    if (n && strstr(r->text,last)) printf("EXTRACT [%s] %s\n",r->key,last);
+    else puts("UNKNOWN");
+}
+static void help(void) {
+    puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
+         "note KEY TEXT | pin KEY TEXT | task KEY TEXT | done KEY | open KEY\n"
+         "get KEY | find TEXT | list | tasks | delete KEY | snapshot | restore\n"
+         "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
+         "based KEY QUESTION | accept | reject | help | quit");
+}
+static int command(char *s) {
+    char *arg=strchr(s,' ');
+    if (arg) *arg++=0;
+    else arg=s+strlen(s);
+    char out[OUT];
+    if (!strcmp(s,"accept") && !*arg && *pending) {
+        int ok=edit(pending[0]=='N'?"note":"task",pending+5);
+        pending[0]=0;
+        puts(ok?"OK accepted":"ERR proposal");
+        return 1;
+    }
+    pending[0]=0;
+    if (!strcmp(s,"quit") && !*arg) return 0;
+    if (!strcmp(s,"help")) help();
+    else if (!strcmp(s,"status"))
+        printf("HOME used=%u/%d model=%s ctx=%u kv=%u kv_bytes=%" PRIu64 " ram_bytes=%" PRIu64 "\n",
+               data.count,CAP,engine?"loaded":"none",mem.context,mem.kv,mem.kv_bytes,mem.host_required_bytes);
+    else if (!strcmp(s,"reject")) puts("OK discarded");
+    else if (!strcmp(s,"reset")) {
+        previous[0]=last[0]=0;
+        if (engine) k8n_reset(engine);
+        puts("OK context cleared");
+    } else if (!strcmp(s,"snapshot") && !*arg) puts(save("snapshot",&data)?"OK snapshot":"ERR snapshot");
+    else if ((!strcmp(s,"list") || !strcmp(s,"tasks")) && !*arg) {
+        query(s,arg,out);puts(out);
+    } else if ((!strcmp(s,"find") || !strcmp(s,"get")) && *arg) {
+        query(s,arg,out);puts(out);
+    } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
+    else if (!strcmp(s,"based")) based(arg);
+    else if (!strcmp(s,"raw") && *arg) infer(arg,8,0);
+    else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
+    else if (edit(s,arg)) {
+        if (!strcmp(s,"restore") || !strcmp(s,"delete")) {
+            previous[0]=last[0]=0;
+            if (engine) k8n_reset(engine);
+        }
+        puts("OK saved");
+    } else puts("ERR command or storage");
+    return 1;
+}
+#ifndef HOME_TEST
+int main(int argc,char **argv) {
+    if ((argc!=2 && argc!=4 && !(argc==5 && !strcmp(argv[2],"ingest"))) || !key_ok(argv[1])) return 2;
+    umask(077);
+    if ((mkdir(argv[1],0700) && errno!=EEXIST)) return 2;
+    int dir=open(argv[1],O_DIRECTORY|O_NOFOLLOW|O_RDONLY);
+    if (dir<0 || flock(dir,LOCK_EX|LOCK_NB) || fchdir(dir) || !load_book("state",&data,1)) {
+        fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
+    }
+    if (argc==5) return ingest(argv[3],argv[4]);
+    if (argc==4 && !strcmp(argv[2],"export")) {
+        if (argv[3][0]!='/' || !data.count) return 2;
+        int fd=open(argv[3],O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+        if (fd<0) return 2;
+        if (!write_book(fd,&data)) {unlink(argv[3]);return 2;}
+        return 0;
+    }
+    if (argc==4 && !strcmp(argv[2],"import")) {
+        if (argv[3][0]!='/' || data.count || !load_book(argv[3],&data,0) ||
+            !data.count || !save("state",&data)) return 2;
+        printf("Imported %u records\n",data.count);
+        return 0;
+    }
+    if (argc==4) {
+        const char *end;
+        long long mib;
+        if (argv[2][0]!='/' || !number(argv[3],&mib,&end) || *end || mib<1 || mib>1048576) return 2;
+        k8n_config cfg={sizeof cfg,CTX,0,0,K8N_AUTO,0,0};
+        const char *kv=getenv("K8_HOME_KV");
+        if (kv && !strcmp(kv,"q4")) cfg.kv=K8N_Q4;
+        else if (kv && *kv) return 2;
+        k8n_limits limits={.size=sizeof limits,.ram_bytes=(uint64_t)mib<<20};
+        int rc=k8n_open_limited(argv[2],&cfg,&limits,&mem,&engine);
+        if (rc) {fprintf(stderr,"Model admission failed (%d)\n",rc);return rc;}
+    }
+    printf("Kern8 Home [%s] | help for commands\n",argv[1]);
+    char buf[LINE];
+    for (;;) {
+        if (isatty(0)) fputs("home> ",stdout);
+        fflush(stdout);
+        int rc=line(stdin,buf,sizeof buf);
+        if (!rc) break;
+        if (rc<0) {
+            pending[0]=0;
+            puts("ERR invalid input");
+            if (ferror(stdin)) {k8n_close(engine);return 1;}
+        } else if (!command(buf)) break;
+    }
+    k8n_close(engine);
+    close(dir);
+    return 0;
+}
+#endif

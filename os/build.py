@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import struct
 import subprocess as sp
 import tempfile
 import lzma
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / 'os'
 FIXTURE_SHA = '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b'
 MODULES = 'xhci_pci ehci_pci usb_storage uas ahci nvme virtio_pci virtio_blk sd_mod crc32c_generic ext4 exfat vfat nls_cp437 nls_ascii nls_iso8859_1'.split()
-APPLETS = 'sh awk cat grep mount umount modprobe sha256sum sed printf sync poweroff reboot ls sleep uname dmesg free cp stat readlink mkdir rmdir'.split()
+APPLETS = 'sh awk cat grep mount umount modprobe sha256sum sed printf sync poweroff reboot ls sleep uname dmesg free cp stat readlink mkdir rmdir mktemp rm head'.split()
 
 
 def digest(path):
@@ -25,6 +26,28 @@ def digest(path):
 
 def cmd(*args, **kw):
     return sp.run([str(x) for x in args], check=True, **kw)
+
+
+def check_busybox(path):
+    """The guest has neither a dynamic loader nor external applets."""
+    with path.open('rb') as binary:
+        header = binary.read(64)
+        if (len(header) != 64 or header[:6] != b'\x7fELF\x02\x01' or
+                struct.unpack_from('<H', header, 18)[0] != 62):
+            raise ValueError('Expected a Linux x86-64 ELF BusyBox')
+        offset, = struct.unpack_from('<Q', header, 32)
+        size, count = struct.unpack_from('<HH', header, 54)
+        if size != 56 or not 1 <= count <= 1024:
+            raise ValueError('Invalid BusyBox program header table')
+        binary.seek(offset)
+        for _ in range(count):
+            entry = binary.read(size)
+            if len(entry) != size or struct.unpack_from('<I', entry)[0] == 3:
+                raise ValueError('Static BusyBox required, no ELF interpreter in guest')
+    names = cmd(path.resolve(), '--list', capture_output=True, text=True).stdout.splitlines()
+    missing = sorted(set(APPLETS).difference(names))
+    if missing:
+        raise ValueError('Missing BusyBox applets: ' + ', '.join(missing))
 
 
 def add_modules(src, root, modinfo, depmod):
@@ -111,6 +134,7 @@ def main():
         p.error('kernel, modules and busybox must be valid local files/directory')
     if a.kernel.name != 'vmlinuz-'+a.modules.name:
         p.error('kernel and module version names must match')
+    check_busybox(a.busybox)
     a.out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='kern8os-') as name:
         root=Path(name)
@@ -118,13 +142,17 @@ def main():
             (root/d).mkdir(mode=0o755)
         shutil.copyfile(a.busybox,root/'bin/busybox'); (root/'bin/busybox').chmod(0o755)
         for app in APPLETS: (root/'bin'/app).symlink_to('busybox')
-        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest','kern8-stage'):
+        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest','kern8-stage','kern8-home','kern8-vault'):
             dest = root/name if name=='init' else root/'bin'/name
             shutil.copyfile(HERE/name,dest); dest.chmod(0o755)
         lite_sources=['cli.c','core.c','lite.c','gguf.c','spm.c','math.c','workers.c']
         cmd(a.cc,'-O2','-std=c17','-Wall','-Wextra','-Wpedantic','-static','-I'+str(ROOT/'include'),
             *(ROOT/'native'/s for s in lite_sources),'-pthread','-lm','-o',root/'bin/k8lite')
         (root/'bin/k8lite').chmod(0o755)
+        cmd(a.cc,'-O2','-std=c17','-Wall','-Wextra','-Wpedantic','-Werror','-static',
+            '-I'+str(ROOT/'include'), HERE/'home.c',
+            *(ROOT/'native'/s for s in lite_sources[1:]),'-pthread','-lm','-o',root/'bin/k8home')
+        (root/'bin/k8home').chmod(0o755)
         add_modules(a.modules,root,a.modinfo,a.depmod)
         if a.fixture: shutil.copyfile(a.fixture,root/'fixture/tiny.gguf')
         pack(root,a.out/'initrd.gz')

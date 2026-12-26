@@ -6,6 +6,8 @@
 
 [Kern8 OS: offline bootfähige CPU-Preview](docs/OS.md) · [Kern8 Native: Speicherplanung und Budgetkontrolle](docs/NATIVE.md#speicherplan-vor-dem-start-kern8-native--lite)
 
+**[Kern8 Home starten](docs/HOME.md)** · Native C17-Arbeitsbereiche mit Notizen, Aufgaben, Dokumenten, Rechner und lokaler Lite-Inferenz. [OS-Build und Tests](https://github.com/Abbasi26/Kern8/actions/workflows/os.yml)
+
 ## Direkt ohne Modellserver
 
 [Selbsttest im entpackten Paket](docs/NATIVE.md#selbsttest-im-entpackten-paket) · **[Anleitung, Pakete und Messungen](docs/NATIVE.md)** · [Builds für Windows und Linux](https://github.com/Abbasi26/Kern8/actions/workflows/native.yml?query=branch%3Amain+is%3Asuccess)

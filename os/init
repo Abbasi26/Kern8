@@ -22,4 +22,6 @@ case " $(cat /proc/cmdline) " in
     ;;
 esac
 printf '%s\n' 'Offline local console; no disks mounted. Run kern8-run MODEL SHA256 [options or prompt].' 'Mount trusted removable media read-only with kern8-mount /dev/DEVICE.' 'Optionally copy one verified model into bounded RAM with kern8-stage.'
+echo 'Kern8 Home: kern8-home SPACE [MODEL SHA256] | local notes, tasks and assistant in RAM.'
+echo 'Operator-only backup and restore: kern8-vault (see usage).'
 while :; do /bin/sh; done

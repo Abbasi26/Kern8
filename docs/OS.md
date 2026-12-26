@@ -1,5 +1,7 @@
 # Kern8 OS – headless Boot-Preview
 
+[Kern8 Home](HOME.md) enthält die nativen Anwendungen, den lokalen Image-Bau unter Windows und Linux und den Umgang mit Arbeitsbereichen.
+
 Kern8 OS ist eine eigene Betriebsart, kein Ersatz für den vorhandenen Live-Dienst oder den lokalen Windows-/Linux-Decoder. Diese erste experimentelle x86-64 CPU-Variante startet einen kleinen Linux-Kern mit RAM-basierter Root-Umgebung, BusyBox und statisch gebautem Kern8 Lite. Kein Installationsprogramm, keine automatischen Datenträgermounts, kein Netz und keine aktivierten NVIDIA-Komponenten. Ein kontrollierter lokaler Konsolenzugang besitzt Root-Rechte; nicht an fremde Benutzer oder als Mehrmandanten-Server betreiben.
 
 ## Build ohne Root

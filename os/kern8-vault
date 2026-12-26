@@ -1,0 +1,41 @@
+#!/bin/sh
+# Operator-only transfer. Never exposed to the assistant's tool vocabulary.
+set -eu
+umask 077
+usage() {
+  echo 'Usage: kern8-vault export SPACE /path/new.k8 | import EMPTY_SPACE /path/data.k8 SHA256 | ingest SPACE /path/source.txt PREFIX' >&2
+  exit 2
+}
+[ "$#" -ge 3 ] || usage
+space=$2
+path=$3
+case "$space" in ''|*[!a-zA-Z0-9_-]*) usage;; esac
+[ "${#space}" -le 32 ] || usage
+case "$path" in /*) ;; *) usage;; esac
+case "$path" in *[!a-zA-Z0-9_./\ -]*) usage;; esac
+# Keep backups outside the shared runtime directory.
+case "$path" in /run/*|*//*|*/./*|*/../*) usage;; esac
+mkdir -p /run/home
+cd /run/home
+case "$1" in
+  ingest)
+    [ "$#" = 4 ] && [ -f "$path" ] || usage
+    exec /bin/k8home "$space" ingest "$path" "$4" ;;
+  export)
+    [ "$#" = 3 ] && [ -d "$space" ] || usage
+    /bin/k8home "$space" export "$path"
+    sha256sum "$path" ;;
+  import)
+    [ "$#" = 4 ] && [ -f "$path" ] || usage
+    case "$4" in *[!0-9a-f]*) usage;; esac
+    [ "${#4}" = 64 ] || usage
+    # Hash and parse the same bounded private copy even on removable media.
+    tmp=$(mktemp /run/k8-import.XXXXXX)
+    trap 'rm -f "$tmp"' EXIT
+    head -c 262145 "$path" > "$tmp"
+    [ "$(stat -c %s "$tmp")" -le 262144 ] || usage
+    hash=$(sha256sum "$tmp")
+    [ "${hash%% *}" = "$4" ] || { echo 'Workspace SHA256 mismatch' >&2; exit 3; }
+    /bin/k8home "$space" import "$tmp" ;;
+  *) usage ;;
+esac

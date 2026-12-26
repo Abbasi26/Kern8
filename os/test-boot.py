@@ -18,7 +18,7 @@ def check(args, extra=()):
     p=sp.run(args,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=120)
     log=p.stdout.decode('utf-8','replace')
     print(log)
-    for value in ('KERN8 OS CPU PREVIEW READY', PASS, TOKENS, 'Model SHA256 mismatch', 'KERN8 OS RAM BUDGET REFUSED', 'KERN8 OS RAM OVERRIDE GUARDED', 'KERN8 OS STDIN FRAMING GUARDED', *extra):
+    for value in ('KERN8 HOME Q4 DOCUMENT PASS', 'KERN8 VAULT TRANSFER PASS', 'KERN8 HOME SESSION PASS', 'KERN8 OS CPU PREVIEW READY', PASS, TOKENS, 'Model SHA256 mismatch', 'KERN8 OS RAM BUDGET REFUSED', 'KERN8 OS RAM OVERRIDE GUARDED', 'KERN8 OS STDIN FRAMING GUARDED', *extra):
         if value not in log: raise AssertionError(f'Boot did not report {value!r}')
     if p.returncode or 'KERN8 OS SELFTEST FAIL' in log:
         raise AssertionError(f'Guest failed, QEMU exit={p.returncode}')

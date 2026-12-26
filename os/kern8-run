@@ -49,6 +49,10 @@ check_budget() {
     esac
   done
 }
+if [ "$#" = 2 ] && [ "$1" = --home ]; then
+  cd /run/home
+  exec /bin/k8home "$2" "$model" "$budget"
+fi
 check_budget "$@"
 printf 'Kern8 OS effective RAM payload budget: %s MiB\n' "$budget" >&2
 exec /bin/k8lite "$model" --ctx 2048 --threads 4 --ram-mib "$budget" "$@"
