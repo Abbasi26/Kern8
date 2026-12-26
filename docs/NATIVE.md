@@ -163,6 +163,8 @@ Bei 4.096 Positionen sind das rund 80,3 % weniger als bei F32. Das ist eine Rech
 
 ## Reproduzierbarer CPU-Vergleich
 
+Lite berechnet die positionsunabhängigen RoPE-Frequenzen einmal beim Öffnen, Sinus und Kosinus einmal pro ausgewerteter Position statt erneut pro Schicht. Die Zahl der transzendenten Funktionsaufrufe sinkt dadurch unabhängig vom KV-Format; die Rechnung und Reihenfolge der Q/K-Rotation bleiben gleich. Der RAM-Plan berücksichtigt die zusätzlichen 6 Byte je Dimension eines Attention-Heads. Der Linux-Test `python3 tests/rope_calls.py tiny.gguf` zählt die tatsächlichen mathematischen Funktionsaufrufe am CLI-Einstieg und prüft gleichzeitig die 20 Referenz-Token-IDs. Daraus allein folgt keine garantierte Beschleunigung auf großen Modellen oder GPUs.
+
 [Messlauf mit stories260K](https://github.com/Abbasi26/Kern8/actions/runs/50488407697/job/155785472537) auf einem GitHub-Linux-Runner. Ein Thread, ein Warmlauf, anschließend Median aus 15 Generierungen mit geleertem Kontext bei geladenem Modell. Prompt „Once upon a time“, 20 Tokens einschließlich Ausgabe der IDs. Lite brauchte 953 µs, libllama 1.822 µs. Die Lite-Datei belegte 56.000 Byte auf dem Datenträger. Die Messung gilt nur für dieses winzige Modell und diesen Lauf. Sie erfasst weder Prozess-RAM noch Energie oder Geschwindigkeit auf großen Modellen.
 
 | Lite KV bei 128 Positionen | Bytes | Identische Folgen gegenüber voller Präzision |
