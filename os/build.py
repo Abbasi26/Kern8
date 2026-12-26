@@ -14,7 +14,7 @@ import lzma
 ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / 'os'
 FIXTURE_SHA = '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b'
-MODULES = 'xhci_pci ehci_pci usb_storage uas ahci nvme virtio_pci virtio_blk sd_mod crc32c_generic ext4 vfat nls_cp437 nls_ascii nls_iso8859_1'.split()
+MODULES = 'xhci_pci ehci_pci usb_storage uas ahci nvme virtio_pci virtio_blk sd_mod crc32c_generic ext4 exfat vfat nls_cp437 nls_ascii nls_iso8859_1'.split()
 APPLETS = 'sh awk cat grep mount umount modprobe sha256sum sed printf sync poweroff reboot ls sleep uname dmesg free cp stat readlink mkdir rmdir'.split()
 
 
