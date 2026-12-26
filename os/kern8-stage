@@ -15,7 +15,7 @@ expected=$2
 case "$expected" in *[!0123456789abcdef]*) usage ;; esac
 [ "${#expected}" -eq 64 ] || usage
 # Only a deliberately mounted read-only model medium, never a path elsewhere.
-awk '$2=="/models" {n++; if (($3=="vfat" || $3=="ext4") && $4 ~ /(^|,)ro(,|$)/) ok=1} END{exit !(n==1 && ok)}' /proc/mounts ||
+awk '$2=="/models" {n++; if (($3=="vfat" || $3=="ext4" || $3=="exfat") && $4 ~ /(^|,)ro(,|$)/) ok=1} END{exit !(n==1 && ok)}' /proc/mounts ||
   { echo 'Mount a trusted model medium read-only first' >&2; exit 2; }
 source=$(readlink -f "$1") || usage
 case "$source" in /models/*) ;; *) usage ;; esac

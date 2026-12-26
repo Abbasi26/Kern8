@@ -29,6 +29,45 @@ def media_digest(path):
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
 
+def prepare_exfat(direct, boot, image):
+    """Populate only the test's disposable virtual image in an isolated VM."""
+    sp.run(['mkfs.exfat', str(image)], check=True)
+    args = direct + ['-kernel', str(boot/'vmlinuz'), '-initrd', str(boot/'initrd.gz'),
+                     '-append', 'quiet console=ttyS0,115200', '-drive',
+                     f'if=virtio,format=raw,file={image}']
+    guest = sp.Popen(args, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT)
+    output = bytearray()
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(guest.stdout, selectors.EVENT_READ)
+            def wait(marker):
+                deadline = time.monotonic() + 30
+                while marker not in output:
+                    if time.monotonic() > deadline:
+                        raise AssertionError(f'ExFAT preparation did not report {marker!r}')
+                    if selector.select(0.2):
+                        chunk = os.read(guest.stdout.fileno(), 4096)
+                        if not chunk:
+                            raise AssertionError('ExFAT preparation guest ended prematurely')
+                        output.extend(chunk)
+            wait(b'Offline local console;')
+            # Deliberately separate from the appliance's read-only user path.
+            # Only a newly-created throwaway disk is attached to this VM.
+            guest.stdin.write(b'kern8-drivers; modprobe exfat && mount -t exfat /dev/vda /models && cp /fixture/tiny.gguf /models/tiny.gguf && umount /models && echo K8_EXFAT_PREPARED; poweroff -f\n')
+            guest.stdin.flush()
+            wait(b'Power down')
+            guest.wait(timeout=10)
+        if guest.returncode or b'K8_EXFAT_PREPARED' not in output.splitlines():
+            raise AssertionError('ExFAT fixture could not be written to test image')
+    finally:
+        if guest.poll() is None:
+            guest.kill()
+            guest.wait()
+        guest.stdin.close()
+        guest.stdout.close()
+        print(output.decode('utf-8', 'replace'))
+
+
 def check_media(direct, boot, fixture, fs):
     """Test the real offline console with a writable virtual disk; require ro mount."""
     digest = '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b'
@@ -49,6 +88,8 @@ def check_media(direct, boot, fixture, fs):
             # Force needs_recovery on an otherwise consistent test filesystem.
             # A normal read-only mount can replay the journal/clear this flag.
             sp.run(['debugfs', '-w', '-R', 'feature needs_recovery', str(image)], check=True)
+        elif fs == 'exfat':
+            prepare_exfat(direct, boot, image)
         else:
             raise ValueError('unsupported test filesystem')
         before = media_digest(image)
@@ -83,7 +124,7 @@ def check_media(direct, boot, fixture, fs):
                 wait(marker.encode(), exact=True)
             try:
                 wait(b'Offline local console;')
-                mount = 'kern8-mount /dev/vda' if fs == 'vfat' else 'kern8-mount --type ext4 /dev/vda'
+                mount = 'kern8-mount /dev/vda' if fs == 'vfat' else f'kern8-mount --type {fs} /dev/vda'
                 wrong = 'ext4' if fs == 'vfat' else 'vfat'
                 command('kern8-drivers; '
                         'if kern8-mount --type unknown /dev/vda; then echo INVALID_TYPE_ACCEPTED; '
@@ -166,6 +207,7 @@ def main():
     p.add_argument('--bios',type=Path,help='SeaBIOS binary for direct boot if not auto-discovered')
     p.add_argument('--uefi-image',type=Path,help='Optional image created with --selftest')
     p.add_argument('--media-fixture', type=Path, help='Test external writable FAT and ext4 images with pinned fixture, mounted read-only in guest; requires mkfs.fat, mcopy, mkfs.ext4 and debugfs')
+    p.add_argument('--exfat', action='store_true', help='Also test a disposable exFAT model image; requires mkfs.exfat and embedded fixture')
     p.add_argument('--pxelinux', type=Path, help='Optional BIOS PXE test with trusted distro pxelinux.0')
     p.add_argument('--ldlinux', type=Path, help='Matching BIOS ldlinux.c32')
     p.add_argument('--ovmf-code',type=Path); p.add_argument('--ovmf-vars',type=Path)
@@ -196,8 +238,9 @@ def main():
             var=Path(d)/'vars.fd'; shutil.copyfile(a.ovmf_vars,var)
             check(base+['-machine','q35,accel=tcg','-drive',f'if=pflash,format=raw,readonly=on,file={a.ovmf_code}',
                    '-drive',f'if=pflash,format=raw,file={var}','-drive',f'if=virtio,format=raw,readonly=on,file={a.uefi_image}'])
+    if a.exfat and not a.media_fixture: p.error('--exfat requires --media-fixture')
     if a.media_fixture:
-        for fs in ('vfat', 'ext4'):
+        for fs in ('vfat', 'ext4') + (('exfat',) if a.exfat else ()):
             check_media(direct, a.boot, a.media_fixture, fs)
     if a.pxelinux or a.ldlinux:
         if not (a.pxelinux and a.ldlinux):

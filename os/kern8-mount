@@ -1,14 +1,14 @@
 #!/bin/sh
 # Explicit operator action only; no scanning or writing to local disks.
 set -eu
-usage() { echo 'Usage: kern8-mount [--type vfat|ext4] /dev/DEVICE' >&2; exit 2; }
+usage() { echo 'Usage: kern8-mount [--type vfat|ext4|exfat] /dev/DEVICE' >&2; exit 2; }
 fs=vfat
 if [ "$#" -eq 3 ] && [ "$1" = --type ]; then
   fs=$2; shift 2
 fi
 [ "$#" -eq 1 ] || usage
 case "$fs" in
-  vfat) options=ro,nosuid,nodev,noexec ;;
+  vfat|exfat) options=ro,nosuid,nodev,noexec ;;
   ext4) options=ro,noload,nosuid,nodev,noexec ;;
   *) usage ;;
 esac
