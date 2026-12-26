@@ -3,7 +3,7 @@
 #include "home.c"
 #include <assert.h>
 
-static int turn;
+static int turn, resets;
 static const char *replies[]={"GET owner","NOTE answer 391","TASK unsafe x","/bin/sh"};
 int k8n_tokenize(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap,uint32_t *n) {
     (void)e;(void)chat;(void)ids;(void)cap;
@@ -19,7 +19,7 @@ int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
     stats->eos=1;
     return emit_fn(user,0,s,(uint32_t)strlen(s));
 }
-void k8n_reset(k8n_engine *e) {(void)e;}
+void k8n_reset(k8n_engine *e) {(void)e;++resets;}
 static void run(const char *text) {
     char buf[LINE];
     strcpy(buf,text);
@@ -51,6 +51,14 @@ int main(void) {
     book copy={0};
     assert(load_book("state",&copy,0) && copy.count==3);
     assert(!edit("note","owner overwrite") && !edit("task","../x no"));
+    strcpy(previous,"User: stale");
+    strcpy(last,"stale");
+    int before=resets;
+    run("update owner Corrected");
+    assert(data.count==3 && !strcmp(data.entries[0].text,"Corrected"));
+    assert(data.entries[0].kind=='P' && !*previous && !*last && resets==before+1);
+    assert(!tool("UPDATE owner unauthorized",last) && !*pending);
+    assert(!strcmp(data.entries[0].text,"Corrected"));
     char out[OUT];
     char expr[LINE];
     assert(expression("What is 29 * 37?",expr) && !strcmp(expr,"29 * 37"));

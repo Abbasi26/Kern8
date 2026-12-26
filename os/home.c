@@ -158,8 +158,16 @@ static int edit(const char *op,const char *args) {
         if (!split || split-args>KEY) return 0;
         char k[KEY+1]={0};
         memcpy(k,args,(size_t)(split-args));
-        char kind=!strcmp(op,"note")?'N':!strcmp(op,"task")?'T':!strcmp(op,"pin")?'P':0;
-        if (!kind || !insert(&next,kind,k,split+1)) return 0;
+        if (!strcmp(op,"update")) {
+            int target=lookup(&next,k);
+            const char *value=split+1;
+            if (target<0 || next.entries[target].kind=='R' || !*value ||
+                strlen(value)>VALUE || !printable(value)) return 0;
+            strcpy(next.entries[target].text,value);
+        } else {
+            char kind=!strcmp(op,"note")?'N':!strcmp(op,"task")?'T':!strcmp(op,"pin")?'P':0;
+            if (!kind || !insert(&next,kind,k,split+1)) return 0;
+        }
     }
     if (!save("state",&next)) return 0;
     data=next;
@@ -344,7 +352,7 @@ static void based(char *args) {
 static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
          "note KEY TEXT | pin KEY TEXT | task KEY TEXT | done KEY | open KEY\n"
-         "get KEY | find TEXT | list | tasks | delete KEY | snapshot | restore\n"
+         "get KEY | find TEXT | list | tasks | update KEY TEXT | delete KEY | snapshot | restore\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "based KEY QUESTION | accept | reject | help | quit");
 }
@@ -380,7 +388,7 @@ static int command(char *s) {
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
     else if (edit(s,arg)) {
-        if (!strcmp(s,"restore") || !strcmp(s,"delete")) {
+        if (!strcmp(s,"restore") || !strcmp(s,"delete") || !strcmp(s,"update")) {
             previous[0]=last[0]=0;
             if (engine) k8n_reset(engine);
         }
