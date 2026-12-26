@@ -29,6 +29,8 @@ jobs:
         run: |
           cc -Iinclude -O1 -g -std=c17 -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -no-pie os/test-home.c -o /tmp/test-home
           UBSAN_OPTIONS=halt_on_error=1 /tmp/test-home
+          cc -Iinclude -O2 -std=c17 -Wall -Wextra -Wpedantic -Werror -static os/home.c native/core.c native/lite.c native/gguf.c native/spm.c native/math.c native/workers.c -pthread -lm -o /tmp/k8home
+          python3 os/test-workspace.py /tmp/k8home
       - name: Build twice with different umasks and boot in QEMU
         run: |
           set -- --kernel kernel/boot/vmlinuz-* --modules kernel/usr/lib/modules/* --busybox /usr/bin/busybox --efi /usr/lib/systemd/boot/efi/systemd-bootx64.efi --fixture tiny.gguf

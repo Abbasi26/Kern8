@@ -95,19 +95,22 @@ static int load_book(const char *name,book *b,int empty_ok) {
     fclose(f);
     return ok;
 }
-static int save(const char *name,const book *b) {
-    char tmp[]=".new-XXXXXX";
-    int fd=mkstemp(tmp);
-    if (fd<0) return 0;
+static int write_book(int fd,const book *b) {
     FILE *f=fdopen(fd,"w");
-    if (!f) { close(fd);unlink(tmp);return 0; }
+    if (!f) {close(fd);return 0;}
     int ok=fputs("K8HOME1\n",f)>=0;
     for (unsigned i=0;i<b->count && ok;++i) {
         const item *r=&b->entries[i];
         ok=fprintf(f,"%c %s %s\n",r->kind,r->key,r->text)>0;
     }
     ok=ok && fputs("END\n",f)>=0 && !fflush(f) && !fsync(fd);
-    if (fclose(f) || !ok || rename(tmp,name)) {unlink(tmp);return 0;}
+    return !fclose(f) && ok;
+}
+static int save(const char *name,const book *b) {
+    char tmp[]=".new-XXXXXX";
+    int fd=mkstemp(tmp);
+    if (fd<0) return 0;
+    if (!write_book(fd,b) || rename(tmp,name)) {unlink(tmp);return 0;}
     return 1;
 }
 static int edit(const char *op,const char *args) {
@@ -222,6 +225,9 @@ static int tool(const char *text,char *out) {
 static void ask(const char *question,int tools) {
     char pins[OUT],prompt[4*OUT],result[OUT];
     query("pins","",pins);
+    if (strlen(pins)>=OUT-KEY-VALUE-12) {
+        puts("ERR excessive pinned context");return;
+    }
     const char *rules=tools ?
         "Return a final answer or one exact command: GET key, FIND word, TASKS, "
         "CALC integer op integer, NOTE key text, TASK key text.\n":"";
@@ -298,6 +304,19 @@ int main(int argc,char **argv) {
     int dir=open(argv[1],O_DIRECTORY|O_NOFOLLOW|O_RDONLY);
     if (dir<0 || flock(dir,LOCK_EX|LOCK_NB) || fchdir(dir) || !load_book("state",&data,1)) {
         fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
+    }
+    if (argc==4 && !strcmp(argv[2],"export")) {
+        if (argv[3][0]!='/' || !data.count) return 2;
+        int fd=open(argv[3],O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+        if (fd<0) return 2;
+        if (!write_book(fd,&data)) {unlink(argv[3]);return 2;}
+        return 0;
+    }
+    if (argc==4 && !strcmp(argv[2],"import")) {
+        if (argv[3][0]!='/' || data.count || !load_book(argv[3],&data,0) ||
+            !data.count || !save("state",&data)) return 2;
+        printf("Imported %u records\n",data.count);
+        return 0;
     }
     if (argc==4) {
         const char *end;

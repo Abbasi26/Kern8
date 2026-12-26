@@ -76,3 +76,11 @@ printf '%s\n' "$other" | grep -qx '(empty)'
 if kern8-home ../demo; then exit 1; fi
 if kern8-home demo /fixture/tiny.gguf "$(printf '%064d' 0)"; then exit 1; fi
 echo 'KERN8 HOME SESSION PASS'
+digest=$(kern8-vault export demo /tmp/test.k8)
+digest=${digest%% *}
+if kern8-vault export demo /tmp/test.k8; then exit 1; fi
+if kern8-vault import clone /tmp/test.k8 "$(printf '%064d' 0)"; then exit 1; fi
+kern8-vault import clone /tmp/test.k8 "$digest"
+if kern8-vault import clone /tmp/test.k8 "$digest"; then exit 1; fi
+printf 'get site\nquit\n' | kern8-home clone | grep -qx 'P site Bonn'
+echo 'KERN8 VAULT TRANSFER PASS'
