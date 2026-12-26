@@ -61,3 +61,25 @@ with tempfile.TemporaryDirectory() as tmp:
     home("book","ingest",doc,"bad",status=2)
     assert "changed" not in home("book",stdin=b"list\n")
 print("Atomic document import and source selection OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"source.txt"
+    doc.write_bytes(b"Original source\n")
+    home("work","ingest",doc,"src")
+    home("work",stdin=b"note n old\npin p old\ntask t old\ndone t\nsnapshot\n")
+    out = home("work",stdin="update n Grüße\nupdate p new pin\nupdate t new task\nlist\n".encode())
+    assert out.count("OK saved") == 3 and "N n Grüße" in out and "P p new pin" in out
+    assert "D t new task" in out and "R src_1 Original source" in out
+    state = root/"work/state"
+    original = state.read_bytes()
+    out = home("work",stdin=b"update missing no\nupdate src_1 changed\nupdate n \nupdate n "+b"x"*513+b"\nupdate n a\x1bb\n")
+    assert out.count("ERR") == 5 and state.read_bytes()==original
+    assert "D t new task" in home("work",stdin=b"get t\n")
+    target = root/"updated.k8"
+    home("work","export",target)
+    home("copy","import",target)
+    assert "N n Grüße" in home("copy",stdin=b"get n\n")
+    assert "D t old" in home("work",stdin=b"restore\nget t\n")
+    assert "P p old" in home("work",stdin=b"get p\n")
+print("Atomic operator edits preserve types, source records, persistence and snapshot OK")

@@ -101,7 +101,7 @@ quit
 
 | Funktion | Bedienung und Verhalten |
 |---|---|
-| Gedächtnis | pin, note und task erhalten einen Schlüssel und Text. Neue Schlüssel überschreiben nie vorhandene. delete KEY entfernt einen Eintrag. |
+| Gedächtnis | pin, note und task erhalten einen Schlüssel und Text. Neue Schlüssel überschreiben nie vorhandene. update KEY TEXT korrigiert vorhandene Notizen, Pins und Aufgaben atomar, ohne Schlüssel oder Aufgabenstatus zu ändern. Importierte Quellzeilen bleiben unverändert. Nur der Betreiber darf aktualisieren; die Gesprächshistorie und der KV-Cache werden danach geleert. delete KEY entfernt einen Eintrag. |
 | Aufgaben | tasks, done KEY und open KEY. T bedeutet offen und D erledigt. |
 | Dokumente | ingest liest höchstens 64 KiB Text, UTF-8 ohne Steuerzeichen, eine Zeile pro Eintrag, auch die letzte Zeile mit Zeilenumbruch. Leerzeilen zählen für die Nummerierung. Fehler oder doppelte Schlüssel verwerfen den gesamten Import. |
 | Suche | get KEY und find TEXT suchen exakt bzw. als Teilzeichenfolge mit Groß- und Kleinschreibung. list zeigt Einträge bis zur Ausgabegrenze. |
