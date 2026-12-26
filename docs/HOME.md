@@ -126,3 +126,49 @@ kern8-home kopie
 Der Export erzeugt eine neue Klartextdatei und zeigt die Prüfsumme an. Für eine unabhängige Prüfung die Prüfsumme separat aufbewahren. Der Gastimport prüft die Kopie vor dem Einlesen. Bestehende Exportdateien und gefüllte Ziele werden nicht überschrieben. Der Linux-Host kann mit `"$bin" projekt export /pfad/neu.k8` und `"$bin" kopie import /pfad/neu.k8` arbeiten. Hier die Datei selbst vor dem Import prüfen.
 
 **Vertrauensgrenze.** Der Gast ist eine lokale Einzelbenutzerumgebung mit Root-Konsole. Die Anwendung trennt die erlaubten Modellaktionen vom Befehlsinterpreter. Sie bietet keine Prozess-Sandbox und keine Mandantentrennung. Alle Einträge im ausgewählten Arbeitsbereich können über Modellwerkzeuge gelesen werden. Keine Geheimnisse, fremden Binärdateien oder unkontrollierten Medien verwenden. Kein Netzwerkzugriff, kein automatisches Beschreiben von Datenträgern und keine GPU im Gast.
+
+### Arbeitsbereich nach dem Ausschalten wiederherstellen
+
+Der normale Modellträger bleibt schreibgeschützt. Für eine dauerhafte
+Sicherung ein **separates**, bereits vorbereitetes, leeres FAT-Medium
+verwenden. Keine Laufwerke formatieren oder automatisch auswählen.
+Nach `kern8-drivers` die Geräte anhand von Größe und Anschluss prüfen;
+das folgende Beispiel bezieht sich ausschließlich auf zwei vorher
+identifizierte virtuelle Datenträger (Modell `/dev/vda`, Sicherung
+`/dev/vdb`). Bei Unsicherheit nicht mounten. Erst Home mit `quit` verlassen.
+
+~~~sh
+mkdir -p /backup &&
+  ! grep -q " /backup " /proc/mounts &&
+  mount -t vfat -o rw,nosuid,nodev,noexec /dev/vdb /backup &&
+  kern8-vault export projekt /backup/projekt.k8 &&
+  sync && umount /backup
+~~~
+
+Die ausgegebene SHA-256-Prüfsumme separat auf einem vertrauenswürdigen
+System aufbewahren. Erst nach erfolgreichem Aushängen ausschalten. Falls eine Operation
+scheitert, die Ursache klären und ein eventuell noch gemountetes
+Sicherungsmedium nach `sync` explizit aushängen; die Befehle nicht blind
+wiederholen.
+In einer frisch gestarteten Sitzung das Sicherungsmedium zunächst nur
+lesbar mounten und die zuvor gesicherte Prüfsumme einsetzen:
+
+~~~sh
+kern8-drivers
+mkdir -p /backup &&
+  ! grep -q " /backup " /proc/mounts &&
+  mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb /backup &&
+  kern8-vault import projekt /backup/projekt.k8 HIER_DEN_SHA256_EINSETZEN &&
+  umount /backup && kern8-home projekt
+~~~
+
+Ein falscher Hash oder ein bereits gefülltes Ziel wird abgewiesen.
+Notizen, Pins, Aufgabenstatus und importierte Quellen werden übertragen,
+nicht der Gesprächsverlauf oder der KV-Cache. Der Export ist Klartext,
+nicht verschlüsselt; FAT bietet keine Dateiberechtigungen.
+Der QEMU-Test mit `--media-fixture` prüft diesen Ablauf über zwei getrennte
+256-MiB-Gäste und eine neu angelegte virtuelle Sicherungsdatei: ein
+Ausschalten nach synchronisiertem Export und Aushängen, unabhängige
+Prüfung der exportierten Dateibytes, ein frischer Start und Import bei
+unverändertem Modellmedium. Dies belegt keine Wiederherstellung nach
+abruptem Stromausfall oder Funktion auf physischen USB-Medien.

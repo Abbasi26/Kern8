@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 import selectors
 import time
 import tempfile
@@ -200,6 +201,105 @@ def check_media(direct, boot, fixture, fs):
         print(f'Read-only external {fs} media and detached RAM inference passed; SHA256 unchanged')
 
 
+def check_cold_home(direct, boot, fixture):
+    """Export on one VM, power down, restore verified bytes on a fresh VM."""
+    model_sha = media_digest(fixture)
+    with tempfile.TemporaryDirectory(prefix='kern8-test-home-') as name:
+        work = Path(name)
+        model, backup = work/'model.img', work/'backup.img'
+        for image, label in ((model, 'K8MODEL'), (backup, 'K8HOME')):
+            with image.open('xb') as f:
+                f.truncate(32 * 1024 * 1024)
+            sp.run(['mkfs.fat', '-F', '16', '-n', label, str(image)], check=True)
+        sp.run(['mcopy', '-i', str(model), str(fixture), '::/tiny.gguf'], check=True)
+        model_before = media_digest(model)
+        backup_before = media_digest(backup)
+        def session(commands, readonly):
+            args = direct + ['-kernel', str(boot/'vmlinuz'), '-initrd', str(boot/'initrd.gz'),
+                             '-append', 'quiet console=ttyS0,115200', '-drive',
+                             f'if=virtio,format=raw,readonly=on,file={model}', '-drive',
+                             f'if=virtio,format=raw,readonly={readonly},file={backup}']
+            guest = sp.Popen(args, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT)
+            output = bytearray()
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(guest.stdout, selectors.EVENT_READ)
+                    def wait(marker, exact=False):
+                        deadline = time.monotonic() + 30
+                        while not (marker in output.splitlines() if exact else marker in output):
+                            if time.monotonic() > deadline:
+                                raise AssertionError(f'Cold Home guest did not report {marker!r}')
+                            if selector.select(0.2):
+                                chunk = os.read(guest.stdout.fileno(), 4096)
+                                if not chunk:
+                                    raise AssertionError('Cold Home guest ended prematurely')
+                                output.extend(chunk)
+                    wait(b'Offline local console;')
+                    for i, line in enumerate(commands):
+                        marker = f'K8_COLD_STEP_{i}'
+                        guest.stdin.write(f'{line} && echo {marker}\n'.encode())
+                        guest.stdin.flush()
+                        wait(marker.encode(), exact=True)
+                    guest.stdin.write(b'poweroff -f\n')
+                    guest.stdin.flush()
+                    wait(b'Power down')
+                    guest.wait(timeout=10)
+                if guest.returncode:
+                    raise AssertionError('Cold Home guest poweroff failed')
+            finally:
+                if guest.poll() is None:
+                    guest.kill()
+                    guest.wait()
+                guest.stdin.close()
+                guest.stdout.close()
+                print(output.decode('utf-8', 'replace'))
+            return output.decode('utf-8', 'replace').splitlines()
+
+        # Only the fresh backup image is writable during export. The model
+        # image is also protected by QEMU independently of the guest mount.
+        mount = 'kern8-drivers; kern8-mount /dev/vda && mkdir /backup'
+        export_log = session([
+            mount + ' && mount -t vfat -o rw,nosuid,nodev,noexec /dev/vdb /backup',
+            "printf 'note device PC17\\npin site Bonn\\ntask audit Inspect\\ndone audit\\nquit\\n' | kern8-home cold",
+            "printf 'Site PC17 is Bonn.\\n' > /tmp/guide.txt && kern8-vault ingest cold /tmp/guide.txt guide",
+            'kern8-vault export cold /backup/work.k8',
+            '! kern8-vault export cold /backup/work.k8',
+            'sync && umount /backup && umount /models'], 'off')
+        hashes = [m.group(1) for line in export_log
+                  if (m := re.fullmatch(r'([0-9a-f]{64})  /backup/work\.k8', line))]
+        if len(hashes) != 1 or media_digest(backup) == backup_before:
+            raise AssertionError('Cold Home export not confirmed')
+        # Separate trusted receipt: read the actual file from the powered-off
+        # disk outside either guest, then verify the reported digest.
+        receipt = work/'workspace.k8'
+        sp.run(['mcopy', '-i', str(backup), '::/work.k8', str(receipt)], check=True)
+        digest = media_digest(receipt)
+        if digest != hashes[0]:
+            raise AssertionError('Cold Home export checksum mismatch')
+        print(f'Cold Home independent export SHA256: {digest}')
+        backup_saved = media_digest(backup)
+        restore_log = session([
+            mount + ' && mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb /backup',
+            'test ! -e /run/home/cold && echo K8_COLD_EMPTY_RAM',
+            f'! kern8-vault import cold /backup/work.k8 {"0"*64}',
+            'test ! -e /run/home/cold',
+            f'kern8-vault import cold /backup/work.k8 {digest}',
+            f'! kern8-vault import cold /backup/work.k8 {digest}',
+            f"printf 'list\\nstatus\\nraw Once upon a time\\nquit\\n' | kern8-home --q4 cold /models/tiny.gguf {model_sha}",
+            'umount /backup && umount /models'], 'on')
+        expected = {'K8_COLD_EMPTY_RAM',
+                    'N device PC17 | P site Bonn | D audit Inspect | R guide_1 Site PC17 is Bonn.'}
+        if (not expected <= set(restore_log) or
+                not any(line.startswith('HOME used=4/128 model=loaded ') for line in restore_log) or
+                not any(line.startswith('USAGE prompt=5 reused=0 generated=8 ') for line in restore_log) or
+                media_digest(backup) != backup_saved or media_digest(model) != model_before):
+            raise AssertionError('Cold Home restore did not preserve verified workspace')
+        print(f'Cold Home model image unchanged SHA256: {model_before}')
+        print(f'Cold Home backup image unchanged on restore SHA256: {backup_saved}')
+        print('Cold Home recovery passed: two isolated guests, verified export/import, unchanged media on restore')
+
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('boot',type=Path); p.add_argument('--qemu',default='qemu-system-x86_64')
@@ -242,6 +342,7 @@ def main():
     if a.media_fixture:
         for fs in ('vfat', 'ext4') + (('exfat',) if a.exfat else ()):
             check_media(direct, a.boot, a.media_fixture, fs)
+        check_cold_home(direct, a.boot, a.media_fixture)
     if a.pxelinux or a.ldlinux:
         if not (a.pxelinux and a.ldlinux):
             p.error('--pxelinux requires matching --ldlinux')
