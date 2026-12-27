@@ -68,9 +68,12 @@ int main(void) {
     assert(data.entries[0].kind=='P' && !*previous && !*last && resets==before+1);
     assert(!tool("UPDATE owner unauthorized",last) && !*pending);
     assert(!tool("BROWSE all 0",last) && !*pending);
+    assert(!tool("RENAME owner renamed",last) && !*pending);
+    assert(!tool("PROMOTE owner",last) && !*pending);
+    assert(!tool("UNPIN owner",last) && !*pending);
     assert(!strcmp(data.entries[0].text,"Corrected"));
     const char *mutations[]={"note n New note","pin p New pin","task t New task",
-                              "done t","open t","delete t","restore"};
+                              "done t","open t","rename t work","promote n","unpin n","delete work","restore"};
     for (unsigned j=0;j<sizeof mutations/sizeof *mutations;++j) {
         strcpy(previous,"User: stale");
         strcpy(last,"stale");
@@ -84,6 +87,8 @@ int main(void) {
     run("get owner");
     run("snapshot");
     run("done missing");
+    run("rename owner owner");
+    run("promote owner");
     assert(!strcmp(previous,"User: current") && !strcmp(last,"current") && resets==before);
     char out[OUT];
     char expr[LINE];
