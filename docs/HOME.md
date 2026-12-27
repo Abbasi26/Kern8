@@ -2,7 +2,7 @@
 
 Home ist die native C17-Arbeitsumgebung für Kern8 OS und Linux x86-64. Notizen, Aufgaben, Textsuche, Rechner und Sicherungen funktionieren offline ohne Modell. Mit einem kompatiblen GGUF bleibt der Lite-Decoder in derselben Sitzung geladen. Die Anwendungen benötigen im Gast weder Python noch einen HTTP-Server.
 
-**Speicherort.** Im Gast liegt die Arbeit in /run/home auf dem 16-MiB-RAM-Dateisystem. Die Daten bleiben beim Verlassen von Home erhalten und gehen beim Ausschalten verloren. Für dauerhafte Daten vor dem Abschalten auf ein ausdrücklich bereitgestelltes, beschreibbares Medium exportieren. Das normale Modellmedium bleibt schreibgeschützt. Auf dem Linux-Host bleibt das Arbeitsverzeichnis auf seinem jeweiligen Dateisystem erhalten.
+Standardmäßig liegen Arbeitsbereiche im Gast auf dem 16-MiB-RAM-Dateisystem unter `/run/home` und gehen beim Abschalten verloren. Für dauerhafte Daten gibt es einen [eigenen ext4-Speicher](#dauerhafter-arbeitsbereich-im-gast) und den manuellen Export. Auf dem Linux-Host bleiben Daten im jeweiligen Arbeitsverzeichnis erhalten.
 
 ## Ausprobieren ohne Neustart
 
@@ -63,6 +63,92 @@ qemu-system-x86_64 -m 512 -smp 2 -display none -serial stdio -monitor none -nic 
 
 Am Gastprompt `kern8-home projekt` aufrufen. Nach `quit` beendet `poweroff -f` die VM. Die 512 MiB reichen zum Testen der Apps. Für das 1,1B-Modell mehr RAM einplanen, beispielsweise 2 GiB Gast-RAM, und ein separates Modellmedium anhängen. Details zu externen Medien, UEFI, PXE und Build ohne Docker in [OS.md](OS.md).
 
+## Dauerhafter Arbeitsbereich im Gast
+
+Ein eigener ext4-Datenträger bewahrt den letzten bestätigten Stand und den letzten
+Snapshot auf. Das System lädt weder den Gesprächsverlauf noch den KV-Cache nach
+einem Neustart. Das Modell wird separat geöffnet und erneut geprüft.
+
+### Einmalig auf dem Linux-Host
+
+Python 3 und `mkfs.ext4` aus e2fsprogs werden benötigt. Das Hilfsprogramm erzeugt
+eine **neue reguläre Datei** mit 64 MiB, privatem Verzeichnis und Kennung.
+Es formatiert nur eine selbst angelegte temporäre Datei und verweigert bereits
+existierende Ziele. Die Ausgabe benötigt ein Dateisystem mit Hardlinks.
+Die Kennung besteht aus 1 bis 32 ASCII-Buchstaben, Ziffern, Bindestrichen oder
+Unterstrichen. `--size-mib` erlaubt 32 bis 4096 MiB.
+
+~~~sh
+python3 os/store-image.py home.img schreibtisch
+~~~
+
+### Bei jedem Start
+
+~~~sh
+qemu-system-x86_64 -m 512 -smp 2 -display none -serial stdio -monitor none -nic none \
+  -kernel dist/Kern8-OS/bootfiles/vmlinuz -initrd dist/Kern8-OS/bootfiles/initrd.gz \
+  -append 'quiet console=ttyS0,115200' -drive if=virtio,format=raw,file=home.img
+~~~
+
+Im Beispiel ist nur das neue Image angeschlossen. Geräte vor dem Einhängen
+prüfen. Die Kennung schützt vor Verwechslung. Sie ist weder ein Passwort noch
+ein Echtheitsnachweis. Nur ein vertrauenswürdiges, exklusiv genutztes Medium
+anschließen und während des Betriebs angeschlossen lassen.
+
+~~~sh
+kern8-drivers
+kern8-store attach /dev/vda schreibtisch &&
+  kern8-home --store schreibtisch projekt
+~~~
+
+Beim ersten Mal in Home `task test Neustart prüfen` und `snapshot` eingeben.
+Mit `quit` zur Konsole wechseln und den Speicher sauber aushängen.
+
+~~~sh
+kern8-store detach schreibtisch && poweroff -f
+~~~
+
+Danach dieselbe VM mit demselben Image erneut starten, `attach` und
+`kern8-home --store schreibtisch projekt` wiederholen. `tasks` zeigt die
+gespeicherte Aufgabe. `kern8-home projekt` ohne Option öffnet einen getrennten
+RAM-Arbeitsbereich. Die Startmeldung nennt immer den Speicherort.
+
+Der Gast bindet das Volume zunächst mit `ro,noload` ein, prüft Markierung und
+Verzeichnis und öffnet es erst dann mit Schreibzugriff. Beide Mounts verlangen
+`nosuid,nodev,noexec`. Der Befehl `kern8-store check schreibtisch` prüft das
+eingehängte Medium erneut. Bei fehlender oder falscher Kennung schlägt ein
+Aufruf mit `--store` fehl. Die Option steht immer vor `--q4` bzw. der Vault-Aktion.
+
+~~~sh
+kern8-vault --store schreibtisch ingest projekt /models/guide.txt guide
+kern8-home --store schreibtisch --q4 projekt /models/tinyllama.gguf BEKANNTE_SHA256
+~~~
+
+Für diese beiden Befehle muss zusätzlich das separate Modellmedium unter
+`/models` schreibgeschützt eingehängt sein. Home und Vault schreiben Klartext.
+Ein Snapshot auf derselben Platte schützt nicht vor Verlust des Mediums.
+Separate Exporte bleiben sinnvoll. Bei einem Fehler beim Synchronisieren
+keine weitere Änderung vornehmen, bis der gespeicherte Stand geprüft wurde.
+
+### Snapshot eines beschädigten Arbeitsbereichs retten
+
+Wenn `state` unlesbar ist, kann `restore` in Home nicht mehr gestartet werden.
+`recover` prüft den letzten Snapshot unter derselben exklusiven Sperre und
+exportiert ihn in eine **neue Datei**. Der defekte Stand bleibt erhalten.
+Für dauerhaftes Backup einen separaten beschreibbaren Datenträger einsetzen.
+Hier liegt die Zwischenkopie bis zum Abschalten im RAM.
+
+~~~sh
+kern8-vault --store schreibtisch recover projekt /tmp/rettung.k8
+kern8-vault --store schreibtisch import gerettet /tmp/rettung.k8 AUSGEGEBENE_SHA256
+kern8-home --store schreibtisch gerettet
+~~~
+
+Auf dem Linux-Host entsprechen die Befehle `k8home projekt recover /abs/rettung.k8`
+und `k8home gerettet import /abs/rettung.k8`. Dazu einen gültigen, nicht leeren
+Snapshot und ein leeres Ziel verwenden. Die Hostvariante erwartet eine bereits
+geprüfte Sicherungsdatei.
+
 ## Modell und Dokumente verbinden
 
 Für den erprobten Weg [TinyLlama Q4_K_M](https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/blob/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf) und eine Textdatei guide.txt mit der Zeile `Site PC17 is Bonn.` auf ein vertrauenswürdiges Modellmedium legen. Als Dateinamen für das Modell hier tinyllama.gguf verwenden. Im Gast das tatsächlich erkannte Gerät einsetzen. Beispiel für ein FAT-Dateisystem auf der ersten virtio-Partition:
@@ -97,6 +183,31 @@ reset
 quit
 ~~~
 
+## Ohne bekannte Zeilennummer suchen
+
+~~~text
+recall site pc17
+research site pc17 | Where is PC17?
+~~~
+
+`recall` durchsucht ausschließlich importierte Quelltexte. Alle Suchwörter
+müssen als ganze Wörter in derselben Zeile stehen. Bis zu acht verschiedene
+Wörter sind erlaubt. ASCII-Buchstaben werden ohne Beachtung der Großschreibung
+verglichen. Unterstriche und alle Nicht-ASCII-Bytes sind Wortbestandteile,
+Umlaute werden bytegenau verglichen. Die engste Wortgruppe gewinnt, bei
+Gleichstand entscheidet der Quellschlüssel. Die Ausgabe zeigt bis zu acht
+Zeilen mit Schlüsseln und die Gesamtzahl. Es werden keine Embeddings benötigt.
+
+`research` verwendet dieselbe Suche und gibt bei einem bis drei Treffern die
+vollständige Auswahl an die lokale Inferenz weiter. Bei null Treffern folgt
+`UNKNOWN`, bei mehr als drei Treffern fordert Home eine genauere Auswahl an.
+In beiden Fällen bleibt das Modell unbenutzt. Der Betreiber kann alternativ
+mit `based` die Zeilen selbst wählen. Zitate müssen wortgetreu mit passenden
+Wortgrenzen vorkommen. Eine Fundstelle belegt die Textübereinstimmung,
+nicht automatisch die sachliche Richtigkeit. Bei Quellenfragen bleiben
+Pins, Notizen und die frühere Unterhaltung außerhalb des Prompts.
+Die neuen Befehle sind dem Betreiber vorbehalten.
+
 ## Anwendungen und Grenzen
 
 | Funktion | Bedienung und Verhalten |
@@ -106,13 +217,13 @@ quit
 | Dokumente | ingest liest höchstens 64 KiB Text, UTF-8 ohne Steuerzeichen, eine Zeile pro Eintrag, auch die letzte Zeile mit Zeilenumbruch. Leerzeilen zählen für die Nummerierung. Fehler, doppelte Schlüssel oder ein bereits vorhandener Dokumentpräfix verwerfen den gesamten Import. Für eine neue Fassung desselben Dokuments `kern8-vault replace-source SPACE /path/source.txt PREFIX` verwenden (nativ `k8home SPACE replace-source ...`). Es ersetzt die vorhandenen importierten Zeilen mit genau diesem Präfix und ihrer dezimalen Zeilennummer gemeinsam; verschachtelte Präfixe und andere Eintragstypen bleiben unverändert. Ein fehlender Präfix, leere Datei, ungültige Zeile oder Schlüsselkollision lässt den bisherigen Inhalt unangetastet. Vor der Ersetzung kann der Operator einen Snapshot anlegen. |
 | Suche | get KEY und find TEXT suchen exakt bzw. als Teilzeichenfolge mit Groß- und Kleinschreibung. list zeigt Einträge bis zur Ausgabegrenze. |
 | Organisation | rename OLD NEW ändert den Schlüssel einer Notiz, eines Pins oder einer Aufgabe ohne Inhaltsverlust; belegte Schlüssel und Quellen sind ausgeschlossen. promote KEY macht aus einer Notiz einen Pin; unpin KEY macht aus einem Pin eine Notiz. Beide erhalten Schlüssel und Text; der Pin-Wechsel verändert, welche Notizen in den Gesprächskontext gelangen. Nur der Operator darf diese Änderungen ausführen. Fehler ändern den Arbeitsbereich nicht. |
-| Quellen | based KEY QUESTION bindet eine importierte Zeile ein; based KEY,KEY QUESTION wählt bis zu drei eindeutige Quellschlüssel in der angegebenen Reihenfolge. Ungültige, doppelte oder nicht importierte Schlüssel verwerfen die gesamte Auswahl. Nur ein wörtlich vorkommender Auszug erscheint als EXTRACT mit jedem passenden Quellschlüssel, sonst UNKNOWN. UNKNOWN bleibt auch dann eine Enthaltung, wenn eine Quelle das Wort enthält. Keine automatische Quellenauswahl, kein Zusammenführen von Teilzitaten; eine Textübereinstimmung garantiert keine fachliche Richtigkeit. Die Antwort wird auf den verbleibenden Kontext (höchstens 96 Tokens) begrenzt. Bei zu vielen Eingabetokens oder einer abgeschnittenen Antwort wird die Inferenz abgewiesen; keine Quelle wird stillschweigend gekürzt. |
+| Quellen | based KEY QUESTION bindet eine importierte Zeile ein; based KEY,KEY QUESTION wählt bis zu drei eindeutige Quellschlüssel in der angegebenen Reihenfolge. Ungültige, doppelte oder nicht importierte Schlüssel verwerfen die gesamte Auswahl. Nur ein wörtlich vorkommender Auszug erscheint als EXTRACT mit jedem passenden Quellschlüssel, sonst UNKNOWN. UNKNOWN bleibt auch dann eine Enthaltung, wenn eine Quelle das Wort enthält. Bei based wählt der Betreiber alle Quellen selbst. Home prüft jedes Zitat in einer einzelnen Zeile. Auch ein passendes Zitat kann sachlich falsch sein. Die Antwort wird auf den verbleibenden Kontext (höchstens 96 Tokens) begrenzt. Bei zu vielen Eingabetokens oder einer abgeschnittenen Antwort wird die Inferenz abgewiesen; keine Quelle wird stillschweigend gekürzt. |
 | Rechner | calc und agent mit einem expliziten Ausdruck rechnen in C mit vorzeichenbehafteten 64-Bit-Ganzzahlen. Eine Operation aus +, -, *, / oder %. Division schneidet Richtung null ab. Überlauf und Division durch null werden abgelehnt. |
 | Gespräch | raw setzt Text für acht Tokens fort. ask gibt bis zu 96 Tokens aus. Eine kurze vorangegangene Frage und Antwort bleiben im Prozess, solange sie zusammen ins Verlaufsfeld passen. Nach jeder gespeicherten Änderung am Arbeitsbereich (auch Aufgabenstatus und akzeptierte Modellvorschläge) wird der bisherige Gesprächskontext samt KV-Cache geleert, damit veraltete Antworten nicht weiterverwendet werden. Reine Abfragen, Momentaufnahmen und fehlgeschlagene Änderungen behalten den Kontext. reset leert den Gesprächskontext manuell. Bei Fehler 3 Kontext durch reset oder weniger Pins reduzieren. |
 | Modellwerkzeuge | agent erlaubt maximal drei Modellschritte. GET, FIND und TASKS lesen den Arbeitsbereich. CALC oder = rechnet lokal. NOTE und TASK erzeugen Vorschläge. Nur das unmittelbar folgende accept speichert. reject oder jeder andere Befehl verwirft den Vorschlag. Bei einer einzelnen Ganzzahlrechnung in der Frage verwendet Home nach Auswahl des Rechners den Originalausdruck (INPUT). Das Modell kann Befehle falsch wählen. DIRECT CALC ist eine direkte Benutzereingabe, TOOL eine tatsächlich vom Modell angeforderte Aktion. |
 | Zustand | snapshot ersetzt den einen Rücksetzpunkt. restore ersetzt den Inhalt des Arbeitsbereichs durch den Rücksetzpunkt. Eine zweite gleichzeitige Home-Sitzung für denselben Namen wird abgewiesen. |
 
-Pro Arbeitsbereich 128 Einträge mit je 512 Textbytes. Namen und Schlüssel bestehen aus 1 bis 32 ASCII-Buchstaben, Ziffern, Bindestrichen oder Unterstrichen. Dokumentpräfixe dürfen maximal 24 Zeichen lang sein. Speicheränderungen werden zuerst in eine temporäre Datei geschrieben und nach erfolgreichem Schreiben per Umbenennung veröffentlicht. Gespräch und KV-Cache sind kein Bestandteil der Sicherung.
+Pro Arbeitsbereich 128 Einträge mit je 512 Textbytes. Namen und Schlüssel bestehen aus 1 bis 32 ASCII-Buchstaben, Ziffern, Bindestrichen oder Unterstrichen. Dokumentpräfixe dürfen maximal 24 Zeichen lang sein. Speicheränderungen werden zuerst in eine temporäre Datei geschrieben und nach erfolgreichem Schreiben per Umbenennung veröffentlicht. Home synchronisiert die Datei und nach dem Umbenennen auch das Verzeichnis. Gespräch und KV-Cache sind kein Bestandteil der Sicherung.
 
 ## Betreiberfunktionen
 

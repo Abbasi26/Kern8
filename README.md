@@ -6,7 +6,7 @@
 
 [Kern8 OS: offline bootfähige CPU-Preview](docs/OS.md) · [Kern8 Native: Speicherplanung und Budgetkontrolle](docs/NATIVE.md#speicherplan-vor-dem-start-kern8-native--lite)
 
-**[Kern8 Home starten](docs/HOME.md)** · Native C17-Arbeitsbereiche mit Notizen, Aufgaben, Dokumenten, Rechner und lokaler Lite-Inferenz. [OS-Build und Tests](https://github.com/Abbasi26/Kern8/actions/workflows/os.yml)
+**[Kern8 Home starten](docs/HOME.md)** · Native C17-Arbeitsbereiche mit Notizen, Aufgaben, Quellensuche und lokaler Lite-Inferenz. [Dauerhafter Speicher und Snapshot-Rettung](docs/HOME.md#dauerhafter-arbeitsbereich-im-gast) sind optional. [OS-Build und Tests](https://github.com/Abbasi26/Kern8/actions/workflows/os.yml)
 
 ## Direkt ohne Modellserver
 
@@ -21,6 +21,8 @@
 ## Kern8 Live
 
 Kern8 nimmt interaktive Fragen und Hintergrundaufträge gleichzeitig an. Der C17-Kern plant die nächsten Aufrufe, verarbeitet den Tokenstream von llama.cpp und korrigiert seine Laufzeitschätzung nach jeder Antwort. Eine lokale Weboberfläche, ein Kommandozeilenprogramm, eine HTTP-API und ein MCP-Adapter nutzen dieselbe Warteschlange.
+
+Mit `--workers 4 --routing cache_aware` berücksichtigt die [Slot-Zuordnung](docs/LIVE.md#slot-routing) gemeinsame Prompt-Präfixe und die Last pro Slot. Standard ist `off`. [Vergleich der drei Routing-Verfahren ohne Modell](results/ROUTING.md).
 
 **Für einen Rechner und einen vertrauenswürdigen Benutzer.** Das Modell bleibt in einem lokalen llama-server geladen. Zum Start gehören ein eigener llama-server, ein passendes GGUF-Modell und Python 3.10 oder neuer. Der Python-Dienst verwendet nur die Standardbibliothek. Die native Bibliothek braucht libcurl und cJSON. Kein Modell-Download beim Start.
 
@@ -87,7 +89,7 @@ Für sensible Texte besser die Oberfläche oder die Standardeingabe mit `python 
 | Weboberfläche | Aufträge einreichen, Tokenbudget und Frist setzen, Zwischenstände lesen, abbrechen und Slotbelegung beobachten |
 | HTTP | [Asynchrone Aufträge und Chat-Completions mit SSE](docs/LIVE.md) |
 | Agenten | [MCP über stdio, verzweigte Dialoge und quellengeprüfte Zeilenauswahl](docs/AGENTS-LIVE.md) |
-| Parallele Agenten | [Capability-Briefing, Session-Isolation und dauerhafte Roh-Historie](docs/AGENT-HOST.md) |
+| Parallele Agenten | [Briefing, Sitzungsfilter und optionale lokale Historie](docs/AGENT-HOST.md) |
 | Dedizierter Knoten | [Headless-Linux-Rechner mit systemd, Watchdog und optional nur im Tailnet](docs/NODE.md) |
 | C17 | [Native ABI](include/k8_live.h) und [ausführbares Beispiel](tests/test_live.c) |
 | Bestehender Stapelmodus | [k8local, k8probe, k8demo und Messskript](BATCH.md) |

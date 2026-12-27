@@ -6,20 +6,26 @@ Das Profil formatiert, partitioniert oder löscht keine Datenträger. Es liest k
 
 ## Ablauf
 
+Im Beispiel läuft bereits ein kompatibler llama-server auf Port 8080.
+Für einen verwalteten Start in allen drei Befehlen zusätzlich
+`--server /opt/llama/llama-server --model /srv/models/model.gguf` angeben.
+
 ~~~bash
-# 1. Nur ansehen: Plan und alle Dateien ausgeben, ohne Root und ohne Änderung
-python3 scripts/node/provision_node.py --repo /opt/kern8 \
-  --server /opt/llama/llama-server --model /srv/models/model.gguf --workers 2 \
-  --history --host-tuning
-
-# 2. Optional: dieselben Dateien in einen Prüfordner schreiben
+python3 scripts/node/provision_node.py --repo /opt/kern8
 python3 scripts/node/provision_node.py --repo /opt/kern8 --out ./node-preview
-
-# 3. Erst jetzt den Rechner ändern (Bestätigung mit APPLY oder --yes)
-sudo python3 scripts/node/provision_node.py --repo /opt/kern8 --tailnet --history --host-tuning --apply
+sudo python3 scripts/node/provision_node.py --repo /opt/kern8 --apply
 ~~~
 
-Ohne --apply ändert das Skript nichts. --apply verlangt Linux mit systemd, Root und eine ausdrückliche Bestätigung. --apply und --out schließen sich aus.
+`--out` benötigt ein neues oder leeres Verzeichnis. Ein vorhandener
+Prüfordner mit Dateien bleibt unangetastet. Als Umgebungsdatei ist
+`/etc/kern8/NAME.env` vorgesehen. Die generierte Unit verwendet den
+globalen Portparameter vor `serve`. Der Integrationstest startet den
+erzeugten Befehl als Prozess mit einem lokalen Test-Backend, ruft das
+Briefing ab und verarbeitet einen Auftrag. Die Installation auf einem
+physischen systemd-Rechner und die optionalen Einstellungen für den
+gesamten Rechner sind davon getrennt und nicht Teil des Tests.
+
+Ohne --apply werden keine Systemdienste eingerichtet. --apply verlangt Linux mit systemd, Root und eine ausdrückliche Bestätigung. --apply und --out schließen sich aus.
 
 ## Was erzeugt wird
 
@@ -32,13 +38,13 @@ Ohne --apply ändert das Skript nichts. --apply verlangt Linux mit systemd, Root
 | /etc/sysctl.d/90-kern8-node.conf | nur mit --panic-reboot: kernel.panic=10 und kernel.panic_on_oops=1 |
 | /etc/systemd/logind.conf.d/90-kern8-node.conf | nur mit --no-sleep: Deckel, Suspend-Taste und Leerlauf ignorieren. Zusätzlich werden die Schlaf-Targets maskiert. |
 
---host-tuning schaltet alle drei Host-Optionen ein. Ohne diese Schalter bleibt der Host unverändert.
+--host-tuning schaltet alle drei Host-Optionen ein. Ohne diese Schalter bleiben die genannten Energie- und Kernel-Einstellungen unverändert.
 
 ## Netzwerk
 
 Standard ist 127.0.0.1. Mit --tailnet ermittelt das Skript die Tailscale-IPv4 über tailscale ip -4, mit --tailnet-ip wird sie direkt angegeben. Der Dienst bindet dann nur an diese Adresse und startet nach tailscaled. Platzhalteradressen wie 0.0.0.0 und :: lehnen Skript und Dienst ab. Firewall, ACLs und Tailscale Serve werden nicht verändert.
 
-Clients auf dem Knoten oder im Tailnet setzen die Adresse über --host oder KERN8_HOST:
+Die Schnittstelle verwendet HTTP mit einem gemeinsamen Token. Nur in einer vertrauenswürdigen, geschützten Umgebung verwenden. Clients auf dem Knoten oder im Tailnet setzen die Adresse über --host oder KERN8_HOST:
 
 ~~~bash
 KERN8_HOST=100.x.y.z python3 -m kern8 briefing --markdown

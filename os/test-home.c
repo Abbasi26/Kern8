@@ -71,6 +71,7 @@ int main(void) {
     assert(!tool("RENAME owner renamed",last) && !*pending);
     assert(!tool("PROMOTE owner",last) && !*pending);
     assert(!tool("UNPIN owner",last) && !*pending);
+    assert(!tool("RECALL site",last) && !tool("RESEARCH location | Where?",last));
     assert(!strcmp(data.entries[0].text,"Corrected"));
     const char *mutations[]={"note n New note","pin p New pin","task t New task",
                               "done t","open t","rename t work","promote n","unpin n","delete work","restore"};
@@ -96,11 +97,20 @@ int main(void) {
     assert(expression("Was ist -12 + 7?",expr) && !strcmp(expr,"-12 + 7"));
     assert(!expression("1+2 and 3+4",expr));
     assert(!expression("5.20+2",expr));
+    assert(!expression("What is .5 * 2?",expr));
+    assert(!expression("Was ist ,5 * 2?",expr));
+    assert(!expression("C17+1",expr));
+    assert(!expression("29 * 37kg",expr));
+    assert(expression("(-29 * 37)?",expr) && !strcmp(expr,"-29 * 37"));
     assert(tool("= 29 * 37",out) && !strcmp(out,"1073"));
     assert(!tool("CAUC 29 * 37",out) && !*pending);
     assert(!calc("9223372036854775807 + 1",out));
     assert(!calc("-9223372036854775808 / -1",out));
     assert(!calc("1 / 0",out) && !calc("1+2x",out));
+    assert(!quoted("Site PC17 is Bonn.","17") && !quoted("Bonn","on"));
+    assert(quoted("PC17 is Bonn.","Bonn") && quoted("Bonner: Bonn","Bonn"));
+    assert(quoted("PC17 is Bonn.","PC17 is Bonn") && !quoted("Ärger","rger"));
+    assert(!quoted("Bonn","") && !quoted("Bonn","bonn"));
     assert(!printable("\033[31m") && !printable("\300\200") && printable("Grüße"));
     assert(insert(&data,'R',"doc1","Bonn") && insert(&data,'R',"doc2","Ada Bonn UNKNOWN"));
     assert(insert(&data,'R',"doc3","private source"));
@@ -110,7 +120,7 @@ int main(void) {
     int stdout_fd=dup(STDOUT_FILENO);
     assert(stdout_fd>=0 && dup2(fileno(capture),STDOUT_FILENO)>=0);
     source_test=1;
-    run("based doc1,doc2 Where?");
+    run("research bonn BONN | Where?");
     assert(!*pending && !strcmp(last,"Bonn"));
     source_test=2;
     run("based doc1,doc2 Where?");

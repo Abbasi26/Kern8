@@ -38,7 +38,7 @@ Regeln:
 
 ## Dauerhafte Roh-Historie
 
-Angelehnt an [huggingface/funes](https://github.com/huggingface/funes): Jede Runde wird unverändert gespeichert, nie zusammengefasst, und bleibt über Agenten hinweg durchsuchbar. Ein zweiter Agent kann mitten in einer Aufgabe die exakte Historie des ersten abrufen.
+Angelehnt an [huggingface/funes](https://github.com/huggingface/funes): Übernommene Runden bleiben ohne Zusammenfassung durchsuchbar. Ein zweiter Agent kann mitten in einer Aufgabe die exakte Historie des ersten abrufen.
 
 Einschalten mit python -m kern8 serve --history-db PFAD. Ohne diese Option schreibt Kern8 wie bisher keine Prompts oder Antworten auf die Festplatte. SQLite mit FTS5, sonst oder mit --no-fts eine LIKE-Suche.
 
@@ -52,7 +52,31 @@ Aufzeichnung: Bei aktivem Speicher schreibt Kern8 jede Anfrage (alle Nachrichten
 
 Format: Eingaben folgen der [funes-JSONL-Runde](https://github.com/huggingface/funes/blob/main/docs/funes-jsonl.md): session_id, role, harness oder agent, cwd oder workspace, model, ts, turn_uuid sowie blocks (Text, Werkzeugaufrufe, Werkzeugausgaben) oder content. Der Export jsonl liefert dasselbe Format, markdown ein lesbares Übergabedokument. Die Datenbank ist append-only, Änderungen und Löschungen lehnt ein Trigger ab. seq ist ein dichter Zähler pro Session.
 
-Schutz: Der Wert von KERN8_TOKEN, Bearer-Zugangsdaten und Werte von Schlüsseln wie authorization, token, api_key oder password werden vor dem Speichern durch [REDACTED] ersetzt. Das ist die einzige Änderung an den Rohdaten. Die Historie liegt im selben Vertrauensbereich wie der Dienst: Jeder Aufrufer mit Token kann alle Sessions lesen, auch über Session-Grenzen hinweg, damit Übergaben funktionieren. Gespeicherte Antworten bleiben unzuverlässige Modelldaten.
+### Zugriffe und Grenzen
+
+Eine gesetzte Session filtert Aufträge und gespeicherte Runden. Das gilt für
+Listen, Suche, Export und Import. Eine gemischte Importliste wird als Ganzes
+abgelehnt. Ein mit `--session` gestarteter MCP-Adapter behält den Filter auch
+nach dem Schließen dieser Session. Für eine Übergabe zwischen Sessions kann
+ein bewusst ungebundener Client die ursprüngliche Historie abrufen. Die
+gemeinsame Autorisierung erlaubt Anfragen ohne Session. **Der Filter bietet
+keine Mandantentrennung.** Nur vertrauenswürdige Clients dürfen den Token
+erhalten.
+
+Die Datenbank enthält Klartext. Kern8 maskiert bekannte Muster wie den
+Dienst-Token, Bearer-Werte und ausgewählte JSON-Felder. Freitext kann
+weiterhin vertrauliche Angaben enthalten. Ein neues SQLite-Archiv erhält
+unter POSIX Modus 0600. Vorhandene Dateien mit Gruppen- oder Fremdzugriff
+werden abgelehnt. Auf Windows die Berechtigungen des Ordners selbst prüfen.
+Die Datenbank und ihre Journaldateien gehören in ein privates Verzeichnis.
+
+Die Live-Aufzeichnung ist asynchron. Die Warteschlange fasst 64 Stapel.
+Bei Überlast oder einem Schreibfehler wird `history.dropped` im Briefing
+erhöht. Die Historie hat keine automatische Löschfrist. Ein Abbruch kann
+noch nicht geschriebene Runden verlieren. Beim ersten Wechsel von LIKE
+zu FTS5 indexiert Kern8 vorhandene Runden mit. Die Option `--no-fts` wählt
+auch bei vorhandenem Index die LIKE-Suche. Für die Pflege eines bereits
+angelegten FTS5-Index muss SQLite FTS5 weiterhin unterstützen.
 
 ~~~bash
 python -m kern8 serve --history-db ~/.kern8/history.sqlite3

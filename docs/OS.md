@@ -4,6 +4,12 @@
 
 Kern8 OS ist eine eigene Betriebsart, kein Ersatz für den vorhandenen Live-Dienst oder den lokalen Windows-/Linux-Decoder. Diese erste experimentelle x86-64 CPU-Variante startet einen kleinen Linux-Kern mit RAM-basierter Root-Umgebung, BusyBox und statisch gebautem Kern8 Lite. Kein Installationsprogramm, keine automatischen Datenträgermounts, kein Netz und keine aktivierten NVIDIA-Komponenten. Ein kontrollierter lokaler Konsolenzugang besitzt Root-Rechte; nicht an fremde Benutzer oder als Mehrmandanten-Server betreiben.
 
+## Home nach dem Neustart
+
+Die [Anleitung für einen privaten ext4-Arbeitsbereich](HOME.md#dauerhafter-arbeitsbereich-im-gast) zeigt das Erstellen einer leeren Image-Datei und die explizite Auswahl in der VM. Das Bootsystem bleibt im RAM. Nur das ausgewählte Home-Medium wird schreibbar eingebunden. Modellmedien bleiben schreibgeschützt.
+
+Der Test mit `--media-fixture` umfasst neben dem FAT-Export separate Starts mit einer neuen ext4-Datei. Geprüft werden falsche Kennung mit anschließendem Bytevergleich, Sperre beim Aushängen, getrennter RAM-Bereich, erneuter Start mit Q4, Snapshot und ein simulierter Abbruch des QEMU-Prozesses nach bestätigter Speicherung. Der Host prüft zum Schluss das Dateisystem mit `e2fsck -fn` und vergleicht den Hash der Modellplatte. Ein Prozessabbruch in der VM simuliert keinen Ausfall des physischen Laufwerks oder seiner Stromversorgung.
+
 ## Build ohne Root
 
 Vertrauenswürdige, passende Distributionspakete lokal bereitstellen: Linux-Kernel und dessen Moduldaten gleicher Version, statische BusyBox, C17-Compiler mit statischen C-Bibliotheken, Python 3.11+, kmod/depmod/modinfo. Für UEFI zusätzlich systemd-boot EFI, dosfstools, mtools, sfdisk. Für VM-Tests QEMU x86-64 und OVMF. Keine NVIDIA-Treiber oder Modelldateien im Repository; die jeweiligen Lizenzen und Distributionsbedingungen sind separat zu beachten.

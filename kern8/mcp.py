@@ -74,6 +74,7 @@ class Adapter:
         self.client = client
         self.phase = "new"
         self.session = session
+        self.fixed_session = session
 
     def call(self, name, args):
         spec = next((t["inputSchema"] for t in TOOLS if t["name"] == name), None)
@@ -105,7 +106,7 @@ class Adapter:
             if not sid:
                 raise ValueError
             result = self.client.request("DELETE","sessions/"+quote(sid))
-            if sid == self.session:
+            if sid == self.session and self.fixed_session is None:
                 self.session = None
                 self.client.scope()
             return result

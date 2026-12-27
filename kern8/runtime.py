@@ -8,6 +8,7 @@ import time
 
 from .errors import Invalid
 from .native import BackendError, Profile
+from .routing import BLOCK_SIZE, BLOCKS, ROUTING, SLACK, Router
 from .history import job_turns, reply_turn
 from .sessions import Registry
 
@@ -66,6 +67,8 @@ class Job:
     ended: int = 0
     error: str = ""
     meta: dict = field(default_factory=dict)
+    target: int = -1
+    blocks: tuple = ()
     session: str = ""
     agent: str = ""
     workspace: str = ""
@@ -94,14 +97,23 @@ class Slot:
     profile: Profile
     previous: object = None
     active: str = ""
+    online: bool = True
 
 
 class Runtime:
     def __init__(self, backend, capacity=32, workers=1, policy="robust", max_wait=30000,
-                 retention=300, rates=(250, 20, 50, 80), monitor=None, *, history=None,
-                 sessions=None):
+                 retention=300, rates=(250, 20, 50, 80), monitor=None, *, routing="off",
+                 routing_block_size=BLOCK_SIZE, routing_blocks=BLOCKS, routing_slack=SLACK,
+                 history=None, sessions=None):
         if not 1 <= workers <= min(8, backend.props.slots) or not 1 <= capacity <= 64:
             raise Invalid("invalid_capacity_or_slot_count")
+        if routing not in ROUTING:
+            raise Invalid("invalid_routing")
+        integer(routing_block_size, 1, 32768, "routing_block_size")
+        integer(routing_blocks, 1, 32768, "routing_blocks")
+        integer(routing_slack, 0, 64, "routing_slack")
+        self.router = None if routing == "off" else Router(
+            routing, workers, routing_block_size, routing_blocks, routing_slack)
         self.backend, self.capacity = backend, capacity
         self.policy, self.max_wait, self.retention = policy, max_wait, retention
         self.cv = threading.Condition()
@@ -228,7 +240,7 @@ class Runtime:
         job.state, job.error, job.ended = state, error, clock()
         if self.history is not None:
             self.history.record([reply_turn(job, job.session, job.agent, job.workspace)])
-        job.messages, job.tokens = (), None
+        job.messages, job.tokens, job.blocks = (), None, ()
         self.stats[state] += 1
         if state == "done":
             self.latencies.append(job.ended - job.created)
@@ -249,6 +261,9 @@ class Runtime:
                 job.cancel.set()
                 if job.state in ("preparing", "queued"):
                     self.finish(job, "cancelled")
+                elif self.router and job.state == "running":
+                    # The backend may still be unwinding. Keep the slot busy meanwhile.
+                    self._invalidate(self.slots[job.meta["slot"]])
                 self.cv.notify_all()
             return job.view(False)
 
@@ -257,6 +272,32 @@ class Runtime:
             self.finish(job, "cancelled")
         else:
             self.finish(job, "failed", str(exc) if isinstance(exc, BackendError) else "internal")
+
+    def _loads(self):
+        loads = {s.index: int(bool(s.active)) for s in self.slots if s.online}
+        for job in self.jobs.values():
+            if job.state == "queued" and job.target in loads:
+                loads[job.target] += 1
+        return loads
+
+    def _invalidate(self, slot):
+        """Release queued work on a failed slot. Never replay a running request."""
+        slot.previous = None
+        if not self.router:
+            return
+        self.router.indexes[slot.index].clear()
+        if self.stopping:
+            return
+        loads = self._loads()
+        loads.pop(slot.index, None)
+        for job in list(self.jobs.values()):
+            if job.state == "queued" and job.target == slot.index:
+                if loads:
+                    job.target = self.router.choose(job.blocks, loads)
+                    loads[job.target] += 1
+                elif not slot.online:
+                    self.finish(job, "failed", "backend_unavailable")
+        self.cv.notify_all()
 
     def prepare(self):
         while True:
@@ -270,18 +311,38 @@ class Runtime:
                 job.state = "tokenizing"
             try:
                 tokens = self.backend.prepare(job)
+                if self.router:
+                    blocks, length = self.router.prepare(tokens, job.messages)
                 with self.cv:
                     if job.cancel.is_set():
                         self.finish(job, "cancelled")
                     else:
+                        if self.router:
+                            loads = self._loads()
+                            if not loads:
+                                raise BackendError("backend_unavailable")
+                            job.blocks = blocks
+                            job.target = self.router.choose(blocks, loads)
                         job.tokens, job.prepared, job.state = tokens, clock(), "queued"
-                        job.meta["prompt_tokens"] = tokens.length
+                        job.meta["prompt_tokens"] = length if self.router else tokens.length
                         self.cv.notify_all()
             except Exception as exc:
                 with self.cv:
                     self.failure(job, exc)
 
     def worker(self, slot):
+        try:
+            self._work(slot)
+        finally:
+            with self.cv:
+                if self.router and not self.stopping:
+                    slot.online = False
+                    if slot.active:
+                        self.failure(self.jobs[slot.active], BackendError("backend_unavailable"))
+                        slot.active = ""
+                    self._invalidate(slot)
+
+    def _work(self, slot):
         while True:
             with self.cv:
                 if self.stopping:
@@ -291,13 +352,22 @@ class Runtime:
                     self.cv.wait(1)
                     continue
                 pending = [j for j in self.jobs.values() if j.state == "queued"]
+                timeout = None
+                if self.router and pending:
+                    # Wake an idle peer even if the preferred slot stops making progress.
+                    if self.max_wait:
+                        timeout = (min(j.created for j in pending) + self.max_wait - clock()) / 1000
+                    if timeout is None or timeout > 0:
+                        pending = [j for j in pending if j.target == slot.index]
                 if not pending:
-                    self.cv.wait()
+                    self.cv.wait(timeout)
                     continue
                 try:
                     choice = self.backend.choose(pending, slot, clock(), self.max_wait, self.policy)
                 except Exception as exc:
                     self.failure(pending[0], exc)
+                    if self.router:
+                        self._invalidate(slot)
                     continue
                 job = pending[choice.index]
                 slot.active = job.id
@@ -316,30 +386,40 @@ class Runtime:
                 usage = self.backend.generate(job, slot, on_part)
                 with self.cv:
                     if job.cancel.is_set():
-                        slot.previous = None
+                        self._invalidate(slot)
                         self.finish(job, "cancelled")
                     else:
-                        self.backend.lib.k8_observe(slot.profile, job.tokens.length, choice.prefix, usage)
+                        self.backend.lib.k8_observe(slot.profile, job.meta["prompt_tokens"], choice.prefix, usage)
                         slot.previous = job.tokens
                         job.meta.update(generated=usage.predicted, prompt_n=usage.fresh,
                                         prefill_ms=usage.prefill_ms, decode_ms=usage.decode_ms,
                                         stop=("none", "eos", "word", "limit")[usage.stop])
+                        if self.router:
+                            self.router.indexes[slot.index].record(job.blocks)
                         self.finish(job, "done")
                     slot.active = ""
             except Exception as exc:
                 with self.cv:
-                    slot.previous, slot.active = None, ""
+                    slot.active = ""
+                    self._invalidate(slot)
                     self.failure(job, exc)
 
     def status(self):
         with self.cv:
             times = sorted(self.latencies)
-            return dict(gpu=self.monitor.view() if self.monitor else None, policy=self.policy, capacity=self.capacity, context=self.backend.props.context,
-                        states=dict(Counter(j.state for j in self.jobs.values() if not j.ended)),
-                        counters=dict(self.stats), p95_ms=times[math.ceil(.95 * len(times))-1] if times else None,
-                        slots=[dict(slot=s.index, busy=bool(s.active), **s.profile.snapshot()) for s in self.slots],
-                        sessions=self.sessions.info()["active"],
-                        history=self.history is not None)
+            result = dict(gpu=self.monitor.view() if self.monitor else None, policy=self.policy,
+                          sessions=self.sessions.info()["active"], history=self.history is not None,
+                          capacity=self.capacity, context=self.backend.props.context,
+                          states=dict(Counter(j.state for j in self.jobs.values() if not j.ended)),
+                          counters=dict(self.stats), p95_ms=times[math.ceil(.95 * len(times))-1] if times else None,
+                          slots=[dict(slot=s.index, busy=bool(s.active), **s.profile.snapshot()) for s in self.slots])
+            if self.router:
+                result["routing"] = self.router.policy
+                loads = self._loads()
+                for i, row in enumerate(result["slots"]):
+                    row.update(online=i in loads, load=loads.get(i, 0),
+                               cached_blocks=len(self.router.indexes[i]))
+            return result
 
     def close(self):
         with self.cv:

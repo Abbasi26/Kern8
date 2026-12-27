@@ -11,10 +11,12 @@ masked. Rows are append-only; updates and deletes are rejected by triggers.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import queue
 import re
 import sqlite3
+import stat
 import threading
 import time
 
@@ -132,8 +134,12 @@ def normalize(turn, secrets=()):
     ts = turn.get("ts") or utc()
     if not isinstance(ts, str) or len(ts) > 64:
         raise Invalid("invalid_ts")
-    raw = json.dumps(turn, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    if len(raw.encode()) > MAX_TURN or chr(0) in raw:
+    try:
+        raw = json.dumps(turn, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
+        raw_bytes = raw.encode()
+    except (ValueError, RecursionError):
+        raise Invalid("invalid_turn_text") from None
+    if len(raw_bytes) > MAX_TURN:
         raise Invalid("turn_too_large", 413)
     uuid = turn.get("turn_uuid")
     if uuid is None:
@@ -153,8 +159,18 @@ def fts_query(q):
 class Store:
     def __init__(self, path, fts=True, secrets=()):
         self.path = str(path)
+        if not self.path:
+            raise Invalid("history_path_required")
         if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+            dbpath = Path(self.path)
+            dbpath.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                # Set permissions at creation, before SQLite opens WAL files.
+                os.close(os.open(dbpath, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+            except FileExistsError:
+                mode = dbpath.lstat().st_mode
+                if not stat.S_ISREG(mode) or (os.name == "posix" and mode & 0o077):
+                    raise Invalid("history_requires_private_file")
         self.secrets = tuple(s for s in secrets if s)
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
@@ -168,15 +184,29 @@ class Store:
             exists = self.db.execute(
                 "SELECT 1 FROM sqlite_master WHERE name='turns_fts'").fetchone() is not None
             self.fts = False
-            if fts or exists:
+            if fts and not exists:
                 try:
-                    self.db.executescript(FTS)
-                    self.fts = True
-                except sqlite3.OperationalError:
-                    if exists:
-                        raise Invalid("history_requires_fts5", 500)
-                    self.fts = False
-        self.pending = queue.Queue(maxsize=10000)
+                    # Backfill turns written while only the LIKE fallback was
+                    # available. Publish the triggers and index together.
+                    self.db.executescript("BEGIN IMMEDIATE;\n" + FTS +
+                                          "INSERT INTO turns_fts(turns_fts) VALUES('rebuild');\nCOMMIT;")
+                    exists = True
+                except sqlite3.OperationalError as exc:
+                    if self.db.in_transaction:
+                        self.db.rollback()
+                    if "no such module: fts5" not in str(exc).lower():
+                        self.db.close()
+                        raise
+            if exists:
+                # Even in LIKE mode, an existing insert trigger needs FTS5.
+                try:
+                    self.db.execute("SELECT rowid FROM turns_fts LIMIT 0")
+                except sqlite3.OperationalError as exc:
+                    self.db.close()
+                    raise Invalid("history_requires_fts5", 500) from exc
+                self.fts = bool(fts)
+        # Backpressure on a slow disk must not retain thousands of request bodies.
+        self.pending = queue.Queue(maxsize=64)
         self.writer = threading.Thread(target=self._drain, name="kern8-history", daemon=True)
         self.writer.start()
 
@@ -184,7 +214,10 @@ class Store:
     def append(self, turns):
         if type(turns) is not list or not 1 <= len(turns) <= MAX_BATCH:
             raise Invalid("invalid_turns")
-        rows = [normalize(t, self.secrets) for t in turns]
+        try:
+            rows = [normalize(t, self.secrets) for t in turns]
+        except RecursionError:
+            raise Invalid("invalid_turn_depth") from None
         inserted = skipped = 0
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
@@ -256,8 +289,8 @@ class Store:
         return dict(enabled=True, fts=self.fts, turns=turns, sessions=sessions,
                     dropped=self.dropped, database=Path(self.path).name)
 
-    def sessions(self, agent=None, workspace=None, limit=50):
-        where, args = self._filters(agent=agent, workspace=workspace)
+    def sessions(self, agent=None, workspace=None, limit=50, session_id=None):
+        where, args = self._filters(session_id=session_id, agent=agent, workspace=workspace)
         sql = ("SELECT t.session_id, MIN(t.ts) AS started, MAX(t.ts) AS last, COUNT(*) AS turns,"
                " GROUP_CONCAT(DISTINCT t.agent) AS agents, MAX(t.workspace) AS workspace"
                " FROM turns t" + (" WHERE " + " AND ".join(where) if where else "") +

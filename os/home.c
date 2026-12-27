@@ -106,14 +106,41 @@ static int write_book(int fd,const book *b) {
     ok=ok && fputs("END\n",f)>=0 && !fflush(f) && !fsync(fd);
     return !fclose(f) && ok;
 }
+/* Once rename has succeeded it is unsafe to continue editing a stale in-memory
+   book if the filesystem cannot confirm the directory entry. Re-open first. */
+static void sync_directory(int fd) {
+    if (fd<0 || fsync(fd) || close(fd)) {
+        fputs("Directory sync failed; durability uncertain, reopen workspace\n",stderr);
+        exit(2);
+    }
+}
 static int save(const char *name,const book *b) {
     char tmp[]=".new-XXXXXX";
     int fd=mkstemp(tmp);
     if (fd<0) return 0;
     if (!write_book(fd,b) || rename(tmp,name)) {unlink(tmp);return 0;}
+    sync_directory(open(".",O_RDONLY|O_DIRECTORY));
     return 1;
 }
 #ifndef HOME_TEST
+/* Publish a fresh backup only. Never truncate an existing operator file.
+   Keep the same directory descriptor through creation, cleanup and sync. */
+static int export_book(const char *path,const book *b) {
+    if (*path!='/' || !b->count) return 2;
+    const char *leaf=strrchr(path,'/')+1;
+    char *parent=strndup(path,(size_t)(leaf-path));
+    if (!parent) return 2;
+    int dir=open(parent,O_RDONLY|O_DIRECTORY);
+    free(parent);
+    if (dir<0) return 2;
+    int fd=openat(dir,leaf,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+    if (fd<0) {close(dir);return 2;}
+    int ok=write_book(fd,b);
+    if (!ok) unlinkat(dir,leaf,0);
+    sync_directory(dir);
+    return ok ? 0 : 2;
+}
+
 /* Only an operator may ingest a file. Parse all records before publishing. */
 /* A document group is exactly PREFIX_<canonical source line number>.
    Do not match notebooks, nested prefixes or unrelated lookalike keys. */
@@ -351,8 +378,11 @@ static int expression(const char *q,char *dest) {
     const char *start=strpbrk(q,"0123456789");
     if (!start) return 0;
     while (start>q && strchr("+-",start[-1])) --start;
+    /* Reject fractions like ".5 * 2", identifiers and unsupported prefixes. */
+    if (start>q && !strchr(" (:[",start[-1])) return 0;
     const char *end=start+strspn(start,"0123456789 +-*/%");
     if (strpbrk(end,"0123456789") || end-start>=LINE) return 0;
+    if (*end && end[-1]!=' ' && !strchr("?!.,:;)]",*end)) return 0;
     while (end>start && end[-1]==' ') --end;
     memcpy(dest,start,(size_t)(end-start));
     dest[end-start]=0;
@@ -405,31 +435,62 @@ static void ask(const char *question,int tools) {
         strcat(previous,"\n");
     }
 }
-/* Explicit operator selection only, bounded to three complete source lines.
-   Validate the entire selection before disclosing any source or invoking inference. */
-static void based(char *args) {
-    enum { SOURCES=3 };
-    const item *selected[SOURCES];
-    unsigned count=0;
-    char *q=strchr(args,' ');
-    if (!q || !q[1] || !q[1+strspn(q+1," ")]) {
-        puts("ERR based KEY[,KEY,KEY] QUESTION");return;
+/* Operator-scoped local retrieval. ASCII folds explicitly, UTF-8 bytes stay
+   intact. No locale tables, embedding server, corpus copies or heap index. */
+enum { SOURCES=3, TERMS=8, HITS=8 };
+typedef struct { const char *s; size_t len; } word;
+static int word_byte(unsigned char c) {
+    return c>=128 || (c>='0' && c<='9') || (c>='A' && c<='Z') ||
+        (c>='a' && c<='z') || c=='_';
+}
+static int next_word(const char **cursor,word *w) {
+    const char *p=*cursor;
+    while (*p && !word_byte((unsigned char)*p)) ++p;
+    w->s=p;
+    while (word_byte((unsigned char)*p)) ++p;
+    w->len=(size_t)(p-w->s);
+    *cursor=p;
+    return w->len!=0;
+}
+static unsigned fold(unsigned char c) {
+    return c>='A' && c<='Z' ? c+32u : c;
+}
+static int same_word(word a,word b) {
+    if (a.len!=b.len) return 0;
+    for (size_t i=0;i<a.len;++i)
+        if (fold((unsigned char)a.s[i])!=fold((unsigned char)b.s[i])) return 0;
+    return 1;
+}
+/* Do not certify "17" from "PC17", or "on" from "Bonn". */
+static int quoted(const char *text,const char *s) {
+    size_t n=strlen(s);
+    if (!n) return 0;
+    for (const char *p=text;(p=strstr(p,s))!=NULL;++p) {
+        if (p>text && word_byte((unsigned char)s[0]) && word_byte((unsigned char)p[-1])) continue;
+        if (word_byte((unsigned char)s[n-1]) && word_byte((unsigned char)p[n])) continue;
+        return 1;
     }
-    *q++=0;
-    for (char *key=args; key;) {
-        char *next=strchr(key,',');
-        if (next) *next++=0;
-        if (!key_ok(key) || count==SOURCES) {
-            puts("ERR source selection");return;
+    return 0;
+}
+/* Smallest contiguous word window containing all query terms. */
+static unsigned window_size(const char *s,const word *terms,unsigned count) {
+    unsigned seen[TERMS]={0},position=0,best=UINT_MAX;
+    word w;
+    while (next_word(&s,&w)) {
+        ++position;
+        for (unsigned j=0;j<count;++j) {
+            if (!same_word(terms[j],w)) continue;
+            seen[j]=position;
+            unsigned first=position;
+            for (unsigned k=0;k<count;++k)
+                if (seen[k]<first) first=seen[k];
+            if (first && position-first+1<best) best=position-first+1;
+            break;
         }
-        int i=lookup(&data,key);
-        if (i<0 || data.entries[i].kind!='R') {puts("ERR missing source");return;}
-        const item *r=&data.entries[i];
-        for (unsigned j=0;j<count;++j)
-            if (selected[j]==r) {puts("ERR duplicate source");return;}
-        selected[count++]=r;
-        key=next;
     }
+    return best;
+}
+static void source_answer(const item *const *selected,unsigned count,const char *q) {
     char prompt[LINE+SOURCES*(KEY+VALUE+32)+256];
     const char *rules=count==1 ?
         "Answer from this single quoted source only. If absent say UNKNOWN.\n" :
@@ -453,11 +514,90 @@ static void based(char *args) {
     /* UNKNOWN is the explicit abstention, even if a source contains that word. */
     if (n && strcmp(last,"UNKNOWN"))
         for (unsigned j=0;j<count;++j)
-            if (strstr(selected[j]->text,last)) {
+            if (quoted(selected[j]->text,last)) {
                 printf("EXTRACT [%s] %s\n",selected[j]->key,last);
                 ++matches;
             }
     if (!matches) puts("UNKNOWN");
+}
+/* Explicit operator selection only, bounded to three complete source lines.
+   Validate the entire selection before disclosing any source or invoking inference. */
+static void based(char *args) {
+    const item *selected[SOURCES];
+    unsigned count=0;
+    char *q=strchr(args,' ');
+    if (!q || !q[1] || !q[1+strspn(q+1," ")]) {
+        puts("ERR based KEY[,KEY,KEY] QUESTION");return;
+    }
+    *q++=0;
+    for (char *key=args; key;) {
+        char *next=strchr(key,',');
+        if (next) *next++=0;
+        if (!key_ok(key) || count==SOURCES) {
+            puts("ERR source selection");return;
+        }
+        int i=lookup(&data,key);
+        if (i<0 || data.entries[i].kind!='R') {puts("ERR missing source");return;}
+        const item *r=&data.entries[i];
+        for (unsigned j=0;j<count;++j)
+            if (selected[j]==r) {puts("ERR duplicate source");return;}
+        selected[count++]=r;
+        key=next;
+    }
+    source_answer(selected,count,q);
+}
+static void recall(char *args,int research) {
+    char *question=NULL;
+    if (research) {
+        question=strchr(args,'|');
+        if (!question) {puts("ERR research TERMS | QUESTION");return;}
+        *question++=0;
+        question+=strspn(question," ");
+        if (!*question) {puts("ERR research TERMS | QUESTION");return;}
+    }
+    word terms[TERMS],w;
+    unsigned count=0;
+    const char *s=args;
+    while (next_word(&s,&w)) {
+        unsigned j=0;
+        while (j<count && !same_word(terms[j],w)) ++j;
+        if (j<count) continue;
+        if (count==TERMS || w.len>VALUE) {puts("ERR search limit");return;}
+        terms[count++]=w;
+    }
+    if (!count) {puts("ERR missing search terms");return;}
+    const item *hits[HITS];
+    unsigned spans[HITS],total=0,shown=0;
+    for (unsigned i=0;i<data.count;++i) {
+        const item *r=&data.entries[i];
+        if (r->kind!='R') continue;
+        unsigned span=window_size(r->text,terms,count);
+        if (span==UINT_MAX) continue;
+        ++total;
+        unsigned at=0;
+        while (at<shown && (spans[at]<span ||
+               (spans[at]==span && strcmp(hits[at]->key,r->key)<0))) ++at;
+        if (at==HITS) continue;
+        if (shown<HITS) ++shown;
+        for (unsigned k=shown-1;k>at;--k) {
+            hits[k]=hits[k-1];
+            spans[k]=spans[k-1];
+        }
+        hits[at]=r;
+        spans[at]=span;
+    }
+    if (!total) {puts("UNKNOWN");return;}
+    if (research) {
+        if (total>SOURCES) {
+            printf("ERR %u matching sources; narrow search or use based\n",total);
+            return;
+        }
+        source_answer(hits,total,question);
+        return;
+    }
+    for (unsigned j=0;j<shown;++j)
+        printf("MATCH [%s] %s\n",hits[j]->key,hits[j]->text);
+    printf("MATCHES shown=%u total=%u\n",shown,total);
 }
 static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
@@ -466,6 +606,7 @@ static void help(void) {
          "rename OLD NEW | promote KEY | unpin KEY\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
+         "recall TERMS | research TERMS | QUESTION\n"
          "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");
 }
 static int command(char *s) {
@@ -496,6 +637,7 @@ static int command(char *s) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
     else if (!strcmp(s,"browse")) browse(arg);
+    else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"));
     else if (!strcmp(s,"based")) based(arg);
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
@@ -508,19 +650,19 @@ static int command(char *s) {
 int main(int argc,char **argv) {
     if ((argc!=2 && argc!=4 && !(argc==5 && (!strcmp(argv[2],"ingest") || !strcmp(argv[2],"replace-source")))) || !key_ok(argv[1])) return 2;
     umask(077);
-    if ((mkdir(argv[1],0700) && errno!=EEXIST)) return 2;
+    int recovery=argc==4 && !strcmp(argv[2],"recover");
+    int exporting=argc==4 && !strcmp(argv[2],"export");
+    if (!recovery && !exporting) {
+        if (!mkdir(argv[1],0700)) sync_directory(open(".",O_RDONLY|O_DIRECTORY));
+        else if (errno!=EEXIST) return 2;
+    }
     int dir=open(argv[1],O_DIRECTORY|O_NOFOLLOW|O_RDONLY);
-    if (dir<0 || flock(dir,LOCK_EX|LOCK_NB) || fchdir(dir) || !load_book("state",&data,1)) {
+    if (dir<0 || flock(dir,LOCK_EX|LOCK_NB) || fchdir(dir) ||
+        !load_book(recovery?"snapshot":"state",&data,!recovery)) {
         fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
     }
     if (argc==5) return ingest(argv[3],argv[4],!strcmp(argv[2],"replace-source"));
-    if (argc==4 && !strcmp(argv[2],"export")) {
-        if (argv[3][0]!='/' || !data.count) return 2;
-        int fd=open(argv[3],O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
-        if (fd<0) return 2;
-        if (!write_book(fd,&data)) {unlink(argv[3]);return 2;}
-        return 0;
-    }
+    if (exporting || recovery) return export_book(argv[3],&data);
     if (argc==4 && !strcmp(argv[2],"import")) {
         if (argv[3][0]!='/' || data.count || !load_book(argv[3],&data,0) ||
             !data.count || !save("state",&data)) return 2;

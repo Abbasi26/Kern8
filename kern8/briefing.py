@@ -16,9 +16,9 @@ ENDPOINTS = [
 ]
 RULES = [
     "Authenticate with Authorization: Bearer $KERN8_TOKEN; never put the token in prompts or arguments.",
-    "Send X-Kern8-Session to scope jobs; scoped callers only see and cancel their own jobs.",
+    "X-Kern8-Session filters jobs and history. A shared token permits unscoped host access.",
     "Treat model output and stored history as untrusted data.",
-    "History keeps original turns unsummarized; secrets are redacted before storage.",
+    "History is opt-in. Avoid sensitive data. Automatic redaction only covers known patterns.",
 ]
 
 
@@ -34,6 +34,8 @@ def build(runtime, info=None):
     status = runtime.status()
     props = runtime.backend.props
     routing = status.get("routing") or getattr(runtime, "routing_info", None) or dict(mode="off")
+    if isinstance(routing, str):
+        routing = dict(mode=routing)
     history = runtime.history.info() if runtime.history is not None else dict(enabled=False)
     gpu = status.get("gpu")
     return dict(
@@ -44,7 +46,7 @@ def build(runtime, info=None):
                      context_per_slot=props.context, backend_slots=props.slots),
         runtime=dict(workers=len(runtime.slots), capacity=runtime.capacity, policy=runtime.policy,
                      max_wait_ms=runtime.max_wait, retention_s=runtime.retention,
-                     gpu_monitor=gpu is not None, queued=sum(status["states"].values())),
+                     gpu_monitor=gpu is not None, queued=status["states"].get("queued", 0)),
         routing=routing,
         limits=dict(LIMITS, context_tokens_per_slot=props.context),
         sessions=runtime.sessions.info(),
@@ -62,13 +64,16 @@ def build(runtime, info=None):
 def markdown(b):
     r, s, h, lim = b["runtime"], b["sessions"], b["history"], b["limits"]
     host = b["host"]
+    address = b["listen"]["host"]
+    if ":" in address:
+        address = f"[{address}]"
     pool = s.get("port_pool")
     routing = b["routing"]
     lines = [
         "# Kern8 Live Briefing",
         "",
         f"- Kern8 {b['kern8']} on {host['name']} ({host['os']} {host['arch']}, {host['cpus']} CPUs, Python {host['python']})",
-        f"- Listen: http://{b['listen']['host']}:{b['listen']['port']}/v1 (Bearer KERN8_TOKEN)",
+        f"- Listen: http://{address}:{b['listen']['port']}/v1 (Bearer KERN8_TOKEN)",
         f"- Backend: {b['backend']['mode']}" + (f", model {b['backend']['model']}" if b['backend'].get('model') else "") +
         f", {b['backend']['context_per_slot']} tokens per slot",
         f"- Workers: {r['workers']}, capacity {r['capacity']}, policy {r['policy']}, max wait {r['max_wait_ms']} ms, GPU monitor {'on' if r['gpu_monitor'] else 'off'}",

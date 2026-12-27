@@ -13,10 +13,12 @@ import argparse
 import ipaddress
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 UNIT = "kern8-live.service"
@@ -32,7 +34,8 @@ class Refused(Exception):
 
 
 def path_arg(value, name):
-    if not value.startswith("/") or UNSAFE & set(value) or " " in value:
+    if (not value.startswith("/") or UNSAFE & set(value) or not value.isprintable()
+            or " " in value or any(p in ("", ".", "..") for p in value[1:].split("/"))):
         raise Refused(f"{name} must be an absolute path without spaces, quotes or systemd specifiers")
     return value
 
@@ -104,15 +107,24 @@ def validate(a):
             path_arg(value, "--" + name.replace("_", "-"))
     if bool(a.server) != bool(a.model):
         raise Refused("--server and --model belong together")
-    if not (a.user.isascii() and a.user.replace("-", "").replace("_", "").isalnum() and len(a.user) <= 32):
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", a.user) or a.user == "root":
         raise Refused("invalid --user")
+    if not re.fullmatch(r"/etc/kern8/[a-zA-Z0-9_-]+\.env", a.env_file):
+        raise Refused("--env-file must be a dedicated /etc/kern8/NAME.env")
+    if a.monitor_gpu is not None and not 0 <= a.monitor_gpu <= 255:
+        raise Refused("invalid --monitor-gpu")
+    if a.session_ports is not None:
+        first = a.session_ports
+        last = first + 32 * 8 - 1
+        if first < 1024 or last > 65535 or any(first <= p <= last for p in (a.port, a.backend)):
+            raise Refused("invalid or overlapping --session-ports")
     for name, low, high in (("port", 1, 65535), ("backend", 1, 65535), ("context", 64, 32768),
                             ("workers", 1, 8), ("capacity", 1, 64), ("watchdog_sec", 5, 3600)):
         if not low <= getattr(a, name) <= high:
             raise Refused(f"--{name.replace('_', '-')} expected {low}..{high}")
     if a.port == a.backend:
         raise Refused("--port and --backend must differ")
-    if a.memory_max is not None and not (a.memory_max.rstrip("%KMGT").isdigit() and a.memory_max[:1].isdigit()):
+    if a.memory_max is not None and not re.fullmatch(r"(?:[1-9][0-9]*[KMGT]?|(?:[1-9][0-9]?|100)%)", a.memory_max):
         raise Refused("invalid --memory-max")
     if a.tailnet:
         a.bind = tailnet_ip()
@@ -125,7 +137,7 @@ def validate(a):
 
 
 def exec_start(a):
-    cmd = [a.python, "-m", "kern8", "serve", "--host", a.bind, "--port", str(a.port),
+    cmd = [a.python, "-m", "kern8", "--port", str(a.port), "serve", "--host", a.bind,
            "--backend", str(a.backend), "--workers", str(a.workers), "--capacity", str(a.capacity)]
     if a.server:
         cmd += ["--server", a.server, "--model", a.model, "--context", str(a.context)]
@@ -238,6 +250,7 @@ def logind():
 
 def agents_md(a):
     host = a.bind
+    address = f"[{host}]" if ":" in host else host
     tuning = [name for flag, name in ((a.governor, "CPU governor performance"),
                                       (a.no_sleep, "sleep and suspend disabled"),
                                       (a.panic_reboot, "auto-reboot 10 s after kernel panic")) if flag]
@@ -245,7 +258,7 @@ def agents_md(a):
         "# Kern8 Node",
         "",
         f"- Service: {UNIT} (systemd, Restart=always, watchdog {a.watchdog_sec} s, OOM policy stop)",
-        f"- API: http://{host}:{a.port}/v1 with Authorization: Bearer $KERN8_TOKEN",
+        f"- API: http://{address}:{a.port}/v1 with Authorization: Bearer $KERN8_TOKEN",
         f"- Token: {a.env_file} (root and group {a.user} only); never paste it into prompts",
         f"- Live briefing: KERN8_HOST={host} {a.python} -m kern8 --port {a.port} briefing --markdown",
         f"- Model: {Path(a.model).name if a.model else 'external llama-server on port %d' % a.backend}",
@@ -307,15 +320,19 @@ def show(a, files, steps):
 
 
 def stage(root, files, a):
-    root = root.resolve()
+    if root.is_symlink() or (root.exists() and (not root.is_dir() or any(root.iterdir()))):
+        raise Refused("--out requires an empty directory")
+    root.mkdir(parents=True, mode=0o700, exist_ok=True)
     for name, (text, mode) in files.items():
         target = root / name.lstrip("/")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8", newline="\n")
+        with target.open("x", encoding="utf-8", newline="\n") as f:
+            f.write(text)
         os.chmod(target, mode)
     env = root / a.env_file.lstrip("/")
     env.parent.mkdir(parents=True, exist_ok=True)
-    env.write_text(env_template(a), encoding="utf-8", newline="\n")
+    with env.open("x", encoding="utf-8", newline="\n") as f:
+        f.write(env_template(a))
     os.chmod(env, 0o640)
 
 
@@ -338,17 +355,26 @@ def apply(a, files, steps):
         raise Refused("--apply needs Linux with systemd")
     if os.geteuid() != 0:
         raise Refused("--apply needs root (sudo)")
-    if subprocess.run(["id", "-u", a.user], capture_output=True).returncode != 0:
+    env = Path(a.env_file)
+    if env.parent.is_symlink() or env.is_symlink() or (env.exists() and not env.is_file()):
+        raise Refused("invalid token file or directory")
+    account = subprocess.run(["id", "-u", a.user], capture_output=True)
+    if account.returncode != 0:
         subprocess.run(steps[0], check=True)
+    elif account.stdout.strip() == b"0":
+        raise Refused("refusing a privileged service account")
     subprocess.run(steps[1], check=True)
     for name, (text, mode) in files.items():
         target = Path(name)
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(target.name + ".kern8-new")
-        tmp.write_text(text, encoding="utf-8")
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    env = Path(a.env_file)
+        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".kern8-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+                os.fchmod(f.fileno(), mode)
+            os.replace(tmp, target)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
     if not env.exists():
         fd = os.open(env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
         with os.fdopen(fd, "w", encoding="utf-8") as f:

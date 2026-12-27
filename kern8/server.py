@@ -170,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.param(query, "limit")
         if raw is None:
             return default
-        if not raw.isascii() or not raw.isdigit() or not 1 <= int(raw) <= high:
+        if len(raw) > 8 or not raw.isascii() or not raw.isdigit() or not 1 <= int(raw) <= high:
             raise Invalid("invalid_limit")
         return int(raw)
 
@@ -178,14 +178,18 @@ class Handler(BaseHTTPRequestHandler):
         start = clock()
         method, rt = self.command, self.server.runtime
         path, _, raw_query = self.path.partition("?")
-        query = parse_qs(raw_query, keep_blank_values=True, max_num_fields=32)
+        try:
+            query = parse_qs(raw_query, keep_blank_values=True, max_num_fields=32)
+        except ValueError:
+            raise Invalid("invalid_query") from None
         if method == "GET" and path in ASSETS:
             filename, mime = ASSETS[path]
             return self.send_data(200, Path(__file__).with_name(filename).read_bytes(), mime+"; charset=utf-8")
         keys = self.headers.get_all("Authorization", [])
         if len(keys) != 1 or not hmac.compare_digest(keys[0].encode("latin1"), self.server.auth):
             raise Invalid("unauthorized", 401)
-        session, agent, workspace = self.scope(query if method == "GET" and path == "/v1/jobs" else None)
+        filtered = path in ("/v1/jobs", "/v1/history/search", "/v1/history/sessions")
+        session, agent, workspace = self.scope(query if method == "GET" and filtered else None)
         if method == "GET" and path == "/v1/status":
             return self.json(200, rt.status())
         if method == "GET" and path == "/v1/briefing":
@@ -240,10 +244,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/history/sessions" and method == "GET":
             store = self.history()
             return self.json(200, dict(object="list", data=store.sessions(
-                self.param(query, "agent"), self.param(query, "workspace"), self.limit(query, 50, 500))))
+                self.param(query, "agent"), self.param(query, "workspace"), self.limit(query, 50, 500),
+                session_id=session)))
         if path.startswith("/v1/history/sessions/") and method == "GET":
             store = self.history()
             sid = session_id(unquote(path[len("/v1/history/sessions/"):]))
+            if session is not None and sid != session:
+                raise Invalid("foreign_session", 403)
             turns = store.turns(sid)
             fmt = self.param(query, "format", "")
             if fmt == "jsonl":
@@ -253,14 +260,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(200, dict(session_id=sid, turns=turns))
         if path == "/v1/history/search" and method == "GET":
             store = self.history()
-            hits = store.search(self.param(query, "q", ""), self.param(query, "session_id"), self.param(query, "agent"),
+            hits = store.search(self.param(query, "q", ""), session, self.param(query, "agent"),
                                 self.param(query, "workspace"), self.param(query, "role"),
                                 self.limit(query, 20, 200))
             return self.json(200, dict(object="list", fts=store.fts, data=hits))
         if path == "/v1/history/ingest" and method == "POST":
             data = self.read_body()
-            if set(data) != {"turns"}:
+            if set(data) != {"turns"} or type(data["turns"]) is not list:
                 raise Invalid("expected_turns")
+            if session is not None and any(not isinstance(t, dict) or t.get("session_id") != session
+                                           for t in data["turns"]):
+                raise Invalid("foreign_session", 403)
             return self.json(200, self.history().append(data["turns"]))
         raise Invalid("unknown_route", 404)
 

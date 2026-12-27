@@ -1,0 +1,67 @@
+#!/bin/sh
+# Explicit operator action. Only pre-provisioned, trusted Home volumes qualify.
+set -eu
+umask 077
+fail() { echo "Home store: $*" >&2; exit 2; }
+usage() { fail 'kern8-store attach /dev/DEVICE ID | check ID | detach ID'; }
+case "${1:-}" in
+  attach) [ "$#" = 3 ] || usage; device=$2; id=$3 ;;
+  check|detach) [ "$#" = 2 ] || usage; id=$2 ;;
+  *) usage ;;
+esac
+case "$id" in ''|*[!a-zA-Z0-9_-]*) usage;; esac
+[ "${#id}" -le 32 ] || usage
+mounted() {
+  awk -v mode="$1" '
+    $2 == "/store" {
+      n++
+      if ($3 != "ext4") exit 1
+      opts = "," $4 ","
+      if (!index(opts, "," mode ",") || !index(opts, ",nosuid,") ||
+          !index(opts, ",nodev,") || !index(opts, ",noexec,")) exit 1
+      if (mode == "ro" && !index(opts, ",noload,") && !index(opts, ",norecovery,")) exit 1
+      ok = 1
+    }
+    $2 ~ /^\/store\// { nested=1 }
+    END { if (n != 1 || !ok || nested) exit 1 }
+  ' /proc/mounts
+}
+verify() {
+  mounted "$1" || fail "expected one $1 ext4 mount with restricted options"
+  marker=/store/.kern8-home
+  [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(stat -c %s "$marker")" -le 64 ] ||
+    fail 'missing or invalid volume marker'
+  expected=$(printf 'KERN8-HOME-1 %s\n' "$id" | sha256sum)
+  actual=$(sha256sum "$marker")
+  [ "${actual%% *}" = "${expected%% *}" ] || fail 'volume ID mismatch'
+  [ -d /store/workspaces ] && [ ! -L /store/workspaces ] &&
+    [ "$(stat -c %a /store/workspaces)" = 700 ] || fail 'private workspaces directory required'
+}
+case "$1" in
+  attach)
+    case "$device" in /dev/*) ;; *) usage;; esac
+    name=${device#/dev/}
+    case "$name" in ''|*[!a-zA-Z0-9_-]*) usage;; esac
+    [ -b "$device" ] && [ ! -L "$device" ] || fail 'expected a direct block device'
+    awk -v dev="$device" '$1==dev || $2=="/store" || $2 ~ /^\/store\// {exit 1}' /proc/mounts ||
+      fail 'device or mount point already in use'
+    modprobe crc32c_generic
+    modprobe ext4
+    # ro alone can replay the journal. Never request writes for an unknown volume.
+    mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$device" /store
+    trap 'umount /store' EXIT
+    verify ro
+    umount /store
+    trap - EXIT
+    mount -t ext4 -o rw,nosuid,nodev,noexec "$device" /store
+    trap 'umount /store' EXIT
+    verify rw
+    trap - EXIT
+    echo "Home store attached: $id" ;;
+  check) verify rw ;;
+  detach)
+    verify rw
+    sync
+    umount /store
+    echo "Home store detached: $id" ;;
+esac

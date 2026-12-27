@@ -17,10 +17,11 @@ from .client import Client
 from .gpu import Monitor
 from .history import Store, parse_turns, to_jsonl, to_markdown
 from .native import Backend, BackendError, POLICIES
+from .routing import BLOCK_SIZE, BLOCKS, ROUTING, SLACK
 from .notify import Notifier
 from .runtime import Runtime, Invalid
 from .server import Server, bind_address
-from .sessions import Registry
+from .sessions import Registry, session_id
 
 
 def number(low, high):
@@ -97,6 +98,8 @@ def serve(a, token):
             rt = Runtime(backend, a.capacity, a.workers, a.policy, a.max_wait, a.retention,
                          (a.prefill, a.decode, a.overhead, a.reuse),
                          Monitor(a.monitor_gpu, a.reserve) if a.monitor_gpu is not None else None,
+                         routing=a.routing, routing_block_size=a.routing_block_size,
+                         routing_blocks=a.routing_blocks, routing_slack=a.routing_slack,
                          history=history, sessions=sessions)
         except BaseException:
             backend.close()
@@ -146,10 +149,16 @@ def read_turns(name):
 
 def history_offline(a):
     secret = os.environ.get("KERN8_TOKEN", "")
+    sid = getattr(a, "in_session", None) or getattr(a, "id", None)
+    if a.session is not None:
+        if sid is not None and sid != a.session:
+            raise Invalid("session_mismatch")
+        sid = a.session
+        session_id(sid)
     store = Store(a.db, secrets=(secret,) if secret else ())
     try:
         if a.action == "list":
-            result = store.sessions(a.by_agent, a.in_workspace, a.limit)
+            result = store.sessions(a.by_agent, a.in_workspace, a.limit, session_id=sid)
         elif a.action == "show":
             turns = store.turns(a.id)
             if a.format != "json":
@@ -157,9 +166,12 @@ def history_offline(a):
                 return
             result = dict(session_id=a.id, turns=turns)
         elif a.action == "search":
-            result = store.search(a.query, a.in_session, a.by_agent, a.in_workspace, a.role, a.limit)
+            result = store.search(a.query, sid, a.by_agent, a.in_workspace, a.role, a.limit)
         else:
-            result = store.append(read_turns(a.file))
+            turns = read_turns(a.file)
+            if sid is not None and any(not isinstance(t, dict) or t.get("session_id") != sid for t in turns):
+                raise Invalid("foreign_session", 403)
+            result = store.append(turns)
     finally:
         store.close()
     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -223,6 +235,13 @@ def main():
     s.add_argument("--workers", type=number(1,8), default=1)
     s.add_argument("--capacity", type=number(1,64), default=32)
     s.add_argument("--policy", choices=POLICIES, default="robust")
+    s.add_argument("--routing", choices=ROUTING, default="off", help="slot assignment before --policy")
+    s.add_argument("--routing-block-size", type=number(1,32768), default=BLOCK_SIZE,
+                   help="tokens per prefix block")
+    s.add_argument("--routing-blocks", type=number(1,32768), default=BLOCKS,
+                   help="maximum prefix blocks per slot")
+    s.add_argument("--routing-slack", type=number(0,64), default=SLACK,
+                   help="extra jobs allowed above the lowest load before cache_aware assignment")
     s.add_argument("--max-wait", type=number(0,86400000), default=30000, help="age guard in ms, 0 disables")
     s.add_argument("--retention", type=number(1,3600), default=300, help="seconds")
     s.add_argument("--timeout", type=number(1,3600), default=300, help="seconds per backend HTTP request")

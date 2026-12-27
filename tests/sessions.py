@@ -97,6 +97,9 @@ def unit(tmp):
     for fts in (True, False):
         path = tmp / f"unit-{fts}.sqlite3"
         store = Store(path, fts=fts, secrets=(secret,))
+        assert store.pending.maxsize == 64
+        if os.name == "posix":
+            assert not path.stat().st_mode & 0o077
         turns = [dict(session_id="u1", role="user", harness="claude-code", cwd="/w/u",
                       content="Warum ist die Historie append-only? token " + secret),
                  dict(session_id="u1", role="assistant", harness="claude-code", cwd="/w/u",
@@ -146,6 +149,26 @@ def unit(tmp):
             pass
         finally:
             store.close()
+    migration = tmp/"migrate.sqlite3"
+    store = Store(migration, fts=False)
+    store.append([dict(role="user", session_id="past", content="Legacy text")])
+    store.close()
+    store = Store(migration)
+    assert store.fts and store.search("Legacy")[0]["session_id"] == "past"
+    store.close()
+    store = Store(migration, fts=False)
+    assert not store.fts and store.search("Legacy")[0]["session_id"] == "past"
+    store.close()
+    if os.name == "posix":
+        public = tmp/"public.db"
+        public.touch()
+        public.chmod(0o644)
+        try:
+            Store(public)
+        except Invalid as exc:
+            assert str(exc) == "history_requires_private_file"
+        else:
+            raise AssertionError("accepted a public history file")
     # systemd notify protocol.
     if hasattr(socket, "AF_UNIX") and sys.platform != "win32":
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
@@ -159,10 +182,53 @@ def unit(tmp):
     print("registry, history store (FTS5 and LIKE), redaction, handoff and notify OK")
 
 
+def rendered_service(fixture):
+    """Run the exact generated service arguments, without installing a unit."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    profile = subprocess.check_output(
+        [sys.executable, "scripts/node/provision_node.py", "--repo", "/opt/kern8",
+         "--port", str(port), "--backend", str(fixture), "--workers", "2"],
+        text=True, cwd=ROOT, timeout=15)
+    argv = next(line for line in profile.splitlines() if line.startswith("ExecStart=")).split()[1:]
+    proc = subprocess.Popen([sys.executable, *argv], cwd=ROOT, env=ENV,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        call = client_for(port)
+        deadline = time.monotonic() + 15
+        while True:
+            if proc.poll() is not None:
+                raise AssertionError(proc.stderr.read().decode(errors="replace"))
+            try:
+                briefing = call("GET", "briefing")
+                break
+            except ConnectionRefusedError:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("Generated service did not start")
+                time.sleep(.05)
+        assert briefing["listen"]["port"] == port and briefing["runtime"]["workers"] == 2
+        assert not briefing["history"]["enabled"] and briefing["routing"]["mode"] == "off"
+        request = call("POST", "jobs", dict(prompt="Once upon a time", max_tokens=8), 202, session="node")
+        assert wait(call, request["id"], "node")["state"] == "done"
+        call("GET", "history/sessions", code=404)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+        try:
+            proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise
+    print("Generated node command served authenticated briefing and job on loopback OK")
+
+
 def live(tmp, fixture):
     db = tmp / "live.sqlite3"
     store = Store(db, secrets=(KEY,))
     rt = Runtime(Backend(fixture, 15000), capacity=16, workers=1, policy="edf_prefix", retention=30,
+                 routing="cache_aware",
                  history=store, sessions=Registry(limit=8, port_base=20000, port_block=8))
     srv = Server(0, rt, KEY, info=dict(backend_mode="external llama-server"))
     thread = threading.Thread(target=srv.serve_forever)
@@ -173,11 +239,12 @@ def live(tmp, fixture):
         b = call("GET", "briefing")
         assert b["listen"]["port"] == srv.server_port and b["history"]["enabled"] and b["history"]["fts"]
         assert b["sessions"]["header"] == "X-Kern8-Session" and b["sessions"]["port_pool"]["first"] == 20000
-        assert b["routing"]["mode"] == "off" and b["limits"]["context_tokens_per_slot"] == 512
+        assert b["routing"]["mode"] == "cache_aware" and b["limits"]["context_tokens_per_slot"] == 512
         assert "kern8_history_search" in b["mcp"]["tools"] and "GET /v1/briefing" in b["endpoints"]
         assert call("GET", "briefing") == b
         md = call("GET", "briefing?format=markdown", raw=True)
         assert md.startswith("# Kern8 Live Briefing") and "History: on (FTS5" in md
+        assert "Routing: cache_aware" in md
         assert call("GET", "briefing", raw=True, headers={"Accept": "text/markdown"}) == md
         call("GET", "briefing?format=xml", code=400)
         assert KEY not in md and KEY not in json.dumps(b)
@@ -233,6 +300,16 @@ def live(tmp, fixture):
         store.flush()
         sessions = {s["session_id"]: s for s in call("GET", "history/sessions")["data"]}
         assert {"alpha", "beta", "gamma", u["id"]} <= set(sessions), sessions
+        scoped = call("GET", "history/sessions", session="alpha")["data"]
+        assert [s["session_id"] for s in scoped] == ["alpha"]
+        scoped = call("GET", "history/search", session="alpha")["data"]
+        assert {s["session_id"] for s in scoped} == {"alpha"}
+        call("GET", "history/sessions/beta?format=jsonl", code=403, session="alpha")
+        call("GET", "history/search?session_id=beta", code=400, session="alpha")
+        call("GET", "history/search?" + "a=1&"*33, code=400)
+        call("POST", "history/ingest", dict(turns=[
+            dict(session_id=sid, role="user", content="no partial append") for sid in ("alpha","beta")
+        ]), code=403, session="alpha")
         alpha_turns = call("GET", "history/sessions/alpha")["turns"]
         assert [t["role"] for t in alpha_turns] == ["user", "assistant", "assistant"], alpha_turns
         assert alpha_turns[0]["content"] == "Once upon a time" and alpha_turns[1]["content"] == "Grüße 🌍"
@@ -281,9 +358,9 @@ def live(tmp, fixture):
         job = json.loads(text(4))
         assert job["session_id"] == "delta"
         assert [j["id"] for j in json.loads(text(5))["data"]] == [job["id"]]
-        assert json.loads(text(6))["data"][0]["session_id"] == "alpha"
-        assert text(7).startswith("# Kern8 Handoff: alpha")
-        assert json.loads(text(8)) == dict(inserted=1, skipped=0)
+        for i in (6, 7, 8):
+            assert out[i]["result"].get("isError"), out[i]
+        assert text(6) == "session_mismatch" and text(7) == text(8) == "foreign_session"
         assert out[9]["result"].get("isError") and text(9) == "unknown_or_expired"
         assert out[10]["error"]["code"] == -32602
         assert [s["id"] for s in json.loads(text(11))["data"]] == ["delta"]
@@ -292,9 +369,23 @@ def live(tmp, fixture):
             dict(method="notifications/initialized"),
             dict(id=2, method="tools/call", params=dict(name="kern8_jobs", arguments={})),
             dict(id=3, method="tools/call", params=dict(name="kern8_session_close", arguments={})),
+            dict(id=4, method="tools/call", params=dict(name="kern8_history_get", arguments=dict(session_id="alpha"))),
         ], "--session", "delta")
         assert [j["session_id"] for j in json.loads(out[2]["result"]["content"][0]["text"])["data"]] == ["delta"]
         assert json.loads(out[3]["result"]["content"][0]["text"])["closed"]
+        assert out[4]["result"].get("isError") and text(4) == "foreign_session"
+        # An explicitly unscoped host client can still transfer handoffs.
+        out = mcp(srv.server_port, [
+            dict(id=1, method="initialize", params=dict(protocolVersion="2025-11-25")),
+            dict(method="notifications/initialized"),
+            dict(id=2, method="tools/call", params=dict(name="kern8_history_get",
+                                                         arguments=dict(session_id="alpha", format="markdown"))),
+            dict(id=3, method="tools/call", params=dict(name="kern8_history_ingest", arguments=dict(
+                turns=[dict(session_id="mcp-note", role="user", harness="mcp-agent",
+                            content="Übergabe für den nächsten Agenten")]))),
+        ])
+        assert text(2).startswith("# Kern8 Handoff: alpha")
+        assert json.loads(text(3)) == dict(inserted=1, skipped=0)
         print("MCP briefing, bound sessions, history search, handoff and ingest OK")
 
         # CLI against the service and offline against the database.
@@ -320,6 +411,8 @@ def live(tmp, fixture):
     hits = json.loads(cli("history", "--db", str(db), "search", "Datei-Import"))
     assert hits[0]["session_id"] == "cli-note"
     assert "Kern8 Handoff: alpha" in cli("history", "--db", str(db), "show", "alpha", "--format", "markdown")
+    scoped = json.loads(cli("--session", "alpha", "history", "--db", str(db), "list"))
+    assert [s["session_id"] for s in scoped] == ["alpha"]
     listed = json.loads(cli("history", "--db", str(db), "list", "--by-agent", "codex"))
     assert {s["session_id"] for s in listed} >= {"alpha", "alpha-copy"}
     print("CLI briefing, sessions and history (service and offline database) OK")
@@ -332,6 +425,7 @@ if __name__ == "__main__":
         with ThreadingHTTPServer(("127.0.0.1", 0), service.Mock) as fixture:
             threading.Thread(target=fixture.serve_forever, daemon=True).start()
             try:
+                rendered_service(fixture.server_port)
                 live(tmp, fixture.server_port)
             finally:
                 fixture.shutdown()
