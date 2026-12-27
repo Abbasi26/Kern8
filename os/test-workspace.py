@@ -184,3 +184,67 @@ with tempfile.TemporaryDirectory() as tmp:
     home("work", stdin=b"restore\n")
     assert state.read_bytes()==previous
 print("Atomic source document refresh without mixing groups OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    target = root/"recovered.k8"
+    for op in ("export","recover"):
+        home("absent",op,target,status=2)
+        assert not (root/"absent").exists() and not target.exists()
+    home("desk",stdin=b"note original keep\nsnapshot\nupdate original changed\n")
+    state, snap = root/"desk/state", root/"desk/snapshot"
+    state.write_bytes(b"broken\n")
+    original=snap.read_bytes()
+    home("desk",status=2)
+    home("desk","export",target,status=2)
+    fd = os.open(root/"desk",os.O_DIRECTORY|os.O_RDONLY)
+    fcntl.flock(fd,fcntl.LOCK_EX)
+    home("desk","recover",target,status=2)
+    os.close(fd)
+    assert not target.exists()
+    home("desk","recover",target)
+    assert target.read_bytes()==original and target.stat().st_mode & 0o777==0o600
+    home("desk","recover",target,status=2)
+    home("copy","import",target)
+    assert "N original keep" in home("copy",stdin=b"list\n")
+    assert state.read_bytes()==b"broken\n" and snap.read_bytes()==original
+    snap.write_bytes(original[:-1])
+    home("desk","recover",root/"torn.k8",status=2)
+    assert not (root/"torn.k8").exists()
+    snap.unlink()
+    snap.symlink_to(target)
+    home("desk","recover",root/"linked.k8",status=2)
+    assert not (root/"linked.k8").exists()
+print("Read-only snapshot rescue after corrupt state, lock and non-overwrite checks OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"handbook.txt"
+    doc.write_text("Site state for PC17 is Bonn.\nPC170 site B.\nPC17 site A.\n"
+                   "PC17 site C.\nGröße 42.\nPC17 state for site at PC17.\n"
+                   + "other topic\n"*12, encoding="utf-8")
+    home("desk","ingest",doc,"src")
+    home("desk",stdin=b"pin hidden pc17 site token\nnote private pc17 site\n")
+    state=root/"desk/state"
+    original=state.read_bytes()
+    out=home("desk",stdin=b"recall SITE pc17 Pc17\n")
+    assert out.splitlines()[1:]==[
+        "MATCH [src_3] PC17 site A.", "MATCH [src_4] PC17 site C.",
+        "MATCH [src_6] PC17 state for site at PC17.", "MATCH [src_1] Site state for PC17 is Bonn.",
+        "MATCHES shown=4 total=4"], out
+    out=home("desk",stdin=b"research pc17 site | Where?\n")
+    assert "ERR 4 matching sources" in out and "SOURCE [" not in out and "ERR no model" not in out
+    out=home("desk",stdin=b"research pc17 bonn | Where?\n")
+    assert out.splitlines()[1:]==["SOURCE [src_1] Site state for PC17 is Bonn.","ERR no model"],out
+    out=home("desk",stdin=b"recall PC1\nresearch token | Where?\nresearch pc17 missing | What?\n")
+    assert out.splitlines()[1:]==["UNKNOWN"]*3
+    out=home("desk",stdin="recall Größe\nrecall größe\nrecall other\n".encode())
+    assert out.count("MATCH [src_5]")==2 and "MATCHES shown=8 total=12" in out
+    out=home("desk",stdin=b"recall !\nresearch | where\nresearch pc17 |  \nresearch missing\n"
+                          b"recall a b c d e f g h i\nrecall "+b"x"*513+b"\n")
+    assert out.count("ERR ")==6 and "MATCH [" not in out and state.read_bytes()==original
+    doc.write_bytes(b"PC17 moved to Berlin.\n")
+    home("desk","replace-source",doc,"src")
+    out=home("desk",stdin=b"recall pc17\nrecall bonn\n")
+    assert "MATCH [src_1] PC17 moved to Berlin." in out and "Bonn" not in out and "UNKNOWN" in out
+print("Bounded source recall, stable ranking, ambiguity, abstention and refresh OK")

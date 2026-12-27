@@ -50,7 +50,8 @@ check_budget() {
   done
 }
 if [ "$#" = 2 ] && [ "$1" = --home ]; then
-  cd /run/home
+  # The launcher has verified and pinned its selected root before hashing.
+  case "$(pwd -P)" in /run/home|/store/workspaces) ;; *) exit 2;; esac
   exec /bin/k8home "$2" "$model" "$budget"
 fi
 check_budget "$@"
