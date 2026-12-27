@@ -70,13 +70,23 @@ unter POSIX Modus 0600. Vorhandene Dateien mit Gruppen- oder Fremdzugriff
 werden abgelehnt. Auf Windows die Berechtigungen des Ordners selbst prüfen.
 Die Datenbank und ihre Journaldateien gehören in ein privates Verzeichnis.
 
-Die Live-Aufzeichnung ist asynchron. Die Warteschlange fasst 64 Stapel.
+Die Live-Aufzeichnung ist asynchron. Der Schreiber fasst bis zu 16
+Anfrage- oder Antwortstapel in einer SQLite-Transaktion zusammen.
+Maximal 512 Stapel warten auf die Verarbeitung. Für die Textobjekte
+der wartenden und gerade geschriebenen Runden gelten zusammen 8 MiB.
+Metadaten und SQLite-Puffer kommen hinzu. Das Briefing zeigt die
+Textbelegung in `history.pending_text_bytes` an.
 Bei Überlast oder einem Schreibfehler wird `history.dropped` im Briefing
 erhöht. Die Historie hat keine automatische Löschfrist. Ein Abbruch kann
 noch nicht geschriebene Runden verlieren. Beim ersten Wechsel von LIKE
 zu FTS5 indexiert Kern8 vorhandene Runden mit. Die Option `--no-fts` wählt
 auch bei vorhandenem Index die LIKE-Suche. Für die Pflege eines bereits
 angelegten FTS5-Index muss SQLite FTS5 weiterhin unterstützen.
+
+Der Regressionstest in `tests/sessions.py` führt 192 Aufträge über zwei
+Slots und acht parallele Sessions aus. Er prüft Reihenfolge und Inhalt
+aller 384 Runden nach erneutem Öffnen der Datenbank. Das Test-Backend
+simuliert die Modellantworten. Die Werte beschreiben den Testumfang.
 
 ~~~bash
 python -m kern8 serve --history-db ~/.kern8/history.sqlite3

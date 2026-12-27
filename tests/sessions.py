@@ -1,4 +1,5 @@
 """Briefing, session isolation and durable raw history against the mock backend."""
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 import service
-from kern8.history import Store, parse_turns, to_jsonl
+from kern8.history import MAX_PENDING_TEXT, Store, parse_turns, to_jsonl
 from kern8.native import Backend
 from kern8.notify import Notifier
 from kern8.runtime import Invalid, Runtime
@@ -97,7 +98,7 @@ def unit(tmp):
     for fts in (True, False):
         path = tmp / f"unit-{fts}.sqlite3"
         store = Store(path, fts=fts, secrets=(secret,))
-        assert store.pending.maxsize == 64
+        assert 0 < store.pending.maxsize <= 512
         if os.name == "posix":
             assert not path.stat().st_mode & 0o077
         turns = [dict(session_id="u1", role="user", harness="claude-code", cwd="/w/u",
@@ -180,6 +181,75 @@ def unit(tmp):
             assert not n.tick()
     assert not Notifier({}).ready()
     print("registry, history store (FTS5 and LIKE), redaction, handoff and notify OK")
+
+
+def writer_limits():
+    store = Store(":memory:")
+    transactions = []
+    store.db.set_trace_callback(lambda sql: transactions.append(sql) if sql == "BEGIN IMMEDIATE" else None)
+    with store.lock:
+        # Hold SQLite briefly so the writer sees a deterministic backlog.
+        for i in range(64):
+            assert store.record([dict(session_id="test", role="user", content=str(i))])
+        assert store.record([dict(session_id="test", role="bad role", content="bad")])
+        assert store.record([dict(session_id="test", role="user", content="last")])
+        assert not store.record([dict(session_id="test", role="user", content="X"*MAX_PENDING_TEXT)])
+    store.flush()
+    assert 0 < len(transactions) < 65
+    assert [t["content"] for t in store.turns("test")] == [str(i) for i in range(64)]+["last"]
+    assert store.info()["dropped"] == 2 and store.info()["pending_text_bytes"] == 0
+    store.close()
+    assert not store.record([dict(session_id="closed", role="user", content="late")])
+    print("Batched writes, invalid row isolation, byte limit and shutdown OK")
+
+
+def concurrent_history(tmp, fixture):
+    """Reproduce short requests arriving faster than one SQL commit per row."""
+    db = tmp/"parallel.sqlite3"
+    store = Store(db)
+    rt = Runtime(Backend(fixture, 15000), workers=2, capacity=16, max_wait=300,
+                 routing="cache_aware", history=store)
+    srv = Server(0, rt, KEY)
+    thread = threading.Thread(target=srv.serve_forever)
+    thread.start()
+    call = client_for(srv.server_port)
+
+    def submit(i):
+        sid = "stress" + str(i)
+        for j in range(24):
+            prompt = f"Shared prefix under load {sid} test {j}"
+            job = call("POST", "jobs", dict(prompt=prompt, max_tokens=8), 202, session=sid)
+            obj = wait(call, job["id"], sid)
+            assert obj["state"] == "done" and obj["session_id"] == sid
+
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(submit, range(8)))
+        store.flush()
+        info = store.info()
+        assert info["dropped"] == 0 and info["turns"] == 384 and not info["pending_text_bytes"], info
+        for i in range(8):
+            sid = "stress" + str(i)
+            assert [x["session_id"] for x in call("GET", "history/sessions", session=sid)["data"]] == [sid]
+            call("GET", "history/sessions/stress" + str((i+1) % 8), code=403, session=sid)
+    finally:
+        srv.shutdown()
+        thread.join()
+        rt.close()
+        srv.server_close()
+    store = Store(db)
+    try:
+        assert len(store.sessions()) == 8
+        for i in range(8):
+            sid = "stress" + str(i)
+            turns = store.turns(sid)
+            assert [t["role"] for t in turns] == ["user","assistant"]*24
+            assert [t["content"] for t in turns[::2]] == [
+                f"Shared prefix under load {sid} test {j}" for j in range(24)]
+        assert store.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    finally:
+        store.close()
+    print("8 parallel sessions, 192 routed jobs, 384 turns after SQLite reopen, no drops OK")
 
 
 def rendered_service(fixture):
@@ -422,10 +492,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
         tmp = Path(name)
         unit(tmp)
+        writer_limits()
         with ThreadingHTTPServer(("127.0.0.1", 0), service.Mock) as fixture:
             threading.Thread(target=fixture.serve_forever, daemon=True).start()
             try:
                 rendered_service(fixture.server_port)
                 live(tmp, fixture.server_port)
+                concurrent_history(tmp, fixture.server_port)
             finally:
                 fixture.shutdown()

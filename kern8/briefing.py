@@ -80,7 +80,10 @@ def markdown(b):
         f"- Routing: {routing.get('mode', 'off')}",
         f"- Limits: body {lim['body_bytes']} B, {lim['messages']} messages, prompt {lim['prompt_text_bytes']} B, max_tokens {lim['max_tokens']}",
         f"- Sessions: {s['active']}/{s['max']} active, header {s['header']}" + (f", ports {pool['first']}..{pool['last']} in blocks of {pool['block']}" if pool else ", no port pool"),
-        "- History: " + ("off" if not h.get("enabled") else f"on ({'FTS5' if h['fts'] else 'LIKE'} search, {h['turns']} turns in {h['sessions']} sessions)"),
+        "- History: " + ("off" if not h.get("enabled") else
+                         f"on ({'FTS5' if h['fts'] else 'LIKE'} search, {h['turns']} turns in "
+                         f"{h['sessions']} sessions, {h['dropped']} dropped, "
+                         f"{h['pending_text_bytes']} bytes pending)"),
         f"- MCP: {b['mcp']['command']} · tools: {', '.join(b['mcp']['tools'])}",
         "",
         "## Endpoints",

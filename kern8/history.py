@@ -17,6 +17,7 @@ import queue
 import re
 import sqlite3
 import stat
+import sys
 import threading
 import time
 
@@ -30,6 +31,9 @@ BEARER = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}")
 SECRET_KEY = re.compile(r"(?i)^(authorization|proxy-authorization|kern8_token|x-api-key|api[_-]?key|access[_-]?token|token|password|secret)$")
 MAX_TURN = 262144
 MAX_BATCH = 1000
+MAX_PENDING_TEXT = 8 * 1024 * 1024
+MAX_PENDING_BATCHES = 512
+WRITE_GROUP = 16
 REDACTED = "[REDACTED]"
 
 SCHEMA = """
@@ -206,7 +210,10 @@ class Store:
                     raise Invalid("history_requires_fts5", 500) from exc
                 self.fts = bool(fts)
         # Backpressure on a slow disk must not retain thousands of request bodies.
-        self.pending = queue.Queue(maxsize=64)
+        self.pending = queue.Queue(maxsize=MAX_PENDING_BATCHES)
+        self.backlog_lock = threading.Lock()
+        self.pending_text = 0
+        self.accepting = True
         self.writer = threading.Thread(target=self._drain, name="kern8-history", daemon=True)
         self.writer.start()
 
@@ -243,31 +250,80 @@ class Store:
         return dict(inserted=inserted, skipped=skipped)
 
     def record(self, turns):
-        """Queue turns from the live runtime without blocking it."""
+        """Bound queued live text independently of the number of small jobs.
+
+        Live rows contain plain string content. Operator imports, including
+        nested tool payloads, go directly to append() with batch validation.
+        Never hold the SQL lock while a scheduler worker enqueues a record.
+        """
+        size = sum(sys.getsizeof(t.get("content", "")) for t in turns)
+        with self.backlog_lock:
+            if self.accepting and size <= MAX_PENDING_TEXT - self.pending_text:
+                try:
+                    self.pending.put_nowait((turns, size))
+                    self.pending_text += size
+                    return True
+                except queue.Full:
+                    pass
+            self.dropped += len(turns)
+            return False
+
+    def _write_group(self, batches):
+        # Amortize SQLite transaction and WAL sync cost without an artificial
+        # wait on an idle host. A malformed batch must not discard its peers.
+        turns = [t for rows, _ in batches for t in rows]
         try:
-            self.pending.put_nowait(turns)
-        except queue.Full:
+            self.append(turns)
+            return
+        except Invalid:
+            if len(batches) > 1:
+                mid = len(batches) // 2
+                self._write_group(batches[:mid])
+                self._write_group(batches[mid:])
+                return
+        except Exception:
+            pass
+        with self.backlog_lock:
             self.dropped += len(turns)
 
     def _drain(self):
         while True:
-            turns = self.pending.get()
+            batches = []
+            stop = False
             try:
-                if turns is None:
-                    return
-                self.append(turns)
-            except Exception:
-                self.dropped += len(turns)
+                count = 0
+                while len(batches) < WRITE_GROUP and count + 128 <= MAX_BATCH:
+                    try:
+                        batch = self.pending.get(block=not batches)
+                    except queue.Empty:
+                        break
+                    if batch is None:
+                        stop = True
+                        break
+                    batches.append(batch)
+                    count += len(batch[0])
+                if batches:
+                    self._write_group(batches)
             finally:
-                self.pending.task_done()
+                with self.backlog_lock:
+                    self.pending_text -= sum(size for _, size in batches)
+                for _ in batches:
+                    self.pending.task_done()
+                if stop:
+                    self.pending.task_done()
+            if stop:
+                return
 
     def flush(self):
         self.pending.join()
 
     def close(self):
-        if self.writer.is_alive():
+        with self.backlog_lock:
+            signal_stop = self.accepting
+            self.accepting = False
+        if signal_stop:
             self.pending.put(None)
-            self.writer.join()
+        self.writer.join()
         with self.lock:
             self.db.close()
 
@@ -286,8 +342,10 @@ class Store:
         with self.lock:
             turns, sessions = self.db.execute(
                 "SELECT COUNT(*), COUNT(DISTINCT session_id) FROM turns").fetchone()
-        return dict(enabled=True, fts=self.fts, turns=turns, sessions=sessions,
-                    dropped=self.dropped, database=Path(self.path).name)
+        with self.backlog_lock:
+            return dict(enabled=True, fts=self.fts, turns=turns, sessions=sessions,
+                        dropped=self.dropped, pending_text_bytes=self.pending_text,
+                        database=Path(self.path).name)
 
     def sessions(self, agent=None, workspace=None, limit=50, session_id=None):
         where, args = self._filters(session_id=session_id, agent=agent, workspace=workspace)
