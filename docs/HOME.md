@@ -188,6 +188,8 @@ quit
 ~~~text
 recall site pc17
 research site pc17 | Where is PC17?
+recall-source guide site pc17
+research-source guide site pc17 | Where is PC17?
 ~~~
 
 `recall` durchsucht ausschließlich importierte Quelltexte. Alle Suchwörter
@@ -206,6 +208,12 @@ mit `based` die Zeilen selbst wählen. Zitate müssen wortgetreu mit passenden
 Wortgrenzen vorkommen. Eine Fundstelle belegt die Textübereinstimmung,
 nicht automatisch die sachliche Richtigkeit. Bei Quellenfragen bleiben
 Pins, Notizen und die frühere Unterhaltung außerhalb des Prompts.
+Mit `recall-source PREFIX TERMS` und `research-source PREFIX TERMS | QUESTION`
+beschränkt der Betreiber dieselbe Suche auf genau ein importiertes Dokument
+(PREFIX und kanonische Zeilennummer). Verschachtelte Präfixe, andere Dokumente
+und private Notizen sind ausgeschlossen. Ein unbekannter Präfix liefert
+`UNKNOWN`, ein ungültiger Präfix einen Fehler. Die Treffergrenzen gelten
+innerhalb des Dokuments; es gibt keinen Rückfall auf die globale Suche.
 Die neuen Befehle sind dem Betreiber vorbehalten.
 
 ## Anwendungen und Grenzen

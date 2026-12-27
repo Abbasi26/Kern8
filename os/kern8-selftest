@@ -130,6 +130,15 @@ matches=$(printf 'recall bonn location\nresearch berlin | Where?\nquit\n' | kern
 printf '%s\n' "$matches" | grep -qx 'MATCH \[guide_3\] Location Bonn'
 printf '%s\n' "$matches" | grep -qx 'MATCHES shown=1 total=1'
 printf '%s\n' "$matches" | grep -qx 'UNKNOWN'
+printf 'Location Berlin\n' > /tmp/other.txt
+kern8-vault ingest docs /tmp/other.txt guide_1
+scoped=$(printf 'recall-source guide location\nresearch-source guide berlin | Where?\nquit\n' | kern8-home docs)
+printf '%s\n' "$scoped"
+printf '%s\n' "$scoped" | grep -Fx 'MATCH [guide_3] Location Bonn'
+printf '%s\n' "$scoped" | grep -qx 'MATCHES shown=1 total=1'
+printf '%s\n' "$scoped" | grep -qx 'UNKNOWN'
+if printf '%s\n' "$scoped" | grep -q Berlin; then exit 1; fi
+echo 'KERN8 SOURCE SCOPE PASS'
 echo 'KERN8 SOURCE RECALL PASS'
 printf '\nLocation Berlin\n' > /tmp/updated.txt
 if kern8-vault ingest docs /tmp/updated.txt guide; then exit 1; fi
@@ -137,7 +146,7 @@ kern8-vault replace-source docs /tmp/updated.txt guide
 printf 'browse sources 0\nbased guide_3 Where?\nquit\n' | kern8-home docs > /tmp/refreshed
 cat /tmp/refreshed
 grep -qx 'R guide_2 Location Berlin' /tmp/refreshed
-grep -qx 'PAGE offset=0 shown=1 total=1 next=end' /tmp/refreshed
+grep -qx 'PAGE offset=0 shown=2 total=2 next=end' /tmp/refreshed
 grep -qx 'ERR missing source' /tmp/refreshed
 echo 'KERN8 HOME REFRESH PASS'
 printf 'Bonn\nAda\n' > /tmp/short.txt
@@ -150,5 +159,11 @@ printf '%s\n' "$multi" | grep -qx 'SOURCE [s_2] Ada' -F
 printf '%s\n' "$multi" | grep -qx 'UNKNOWN'
 printf '%s\n' "$multi" | grep -qx 'ERR duplicate source'
 printf '%s\n' "$multi" | grep -q '^USAGE prompt='
+scoped_model=$(printf 'research-source s Bonn | Where?\nquit\n' |
+        kern8-home --q4 multi /fixture/tiny.gguf "$expected")
+printf '%s\n' "$scoped_model"
+printf '%s\n' "$scoped_model" | grep -Fx 'SOURCE [s_1] Bonn'
+printf '%s\n' "$scoped_model" | grep -Eq '^USAGE prompt=|^ERR truncated line$'
+if printf '%s\n' "$scoped_model" | grep -Eq 'SOURCE \[s_2\]|EXTRACT \[s_2\]'; then exit 1; fi
 echo 'KERN8 HOME MULTI SOURCE PASS'
 echo 'KERN8 HOME Q4 DOCUMENT PASS'
