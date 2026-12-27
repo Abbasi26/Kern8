@@ -271,3 +271,35 @@ with tempfile.TemporaryDirectory() as tmp:
     assert out.count("UNKNOWN")==2 and out.count("ERR source scope")==2 and "SOURCE [" not in out
     assert state.read_bytes()==original
 print("Document scoped lexical retrieval isolates nested/unrelated prefixes OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    state = root/"work/state"
+    home("work", stdin=b"task t1 Review\ntask t2 Test\nnote n Private\ntask t3 Leave open\nsnapshot\n")
+    original = state.read_bytes()
+    for bad in (b"t1,missing", b"t1,n", b"t1,t1", b"t1,", b",t1", b"t1, t2",
+                b"t1,t2,t3,t4,t5,t6,t7,t8,t9"):
+        out = home("work", stdin=b"done-many " + bad + b"\n")
+        assert "ERR command or storage" in out and state.read_bytes()==original
+    out = home("work", stdin=b"done-many t1,t2\nget t1\nget t2\nget t3\nget n\n")
+    assert out.count("OK saved")==1 and "D t1 Review" in out and "D t2 Test" in out
+    assert "T t3 Leave open" in out and "N n Private" in out
+    finished = state.read_bytes()
+    backup = root/"tasks.k8"
+    home("work", "export", backup)
+    home("copy", "import", backup)
+    assert (root/"copy/state").read_bytes()==finished
+    out = home("work", stdin=b"open-many t2,t1\nget t1\nget t2\n")
+    assert "T t1 Review" in out and "T t2 Test" in out
+    assert state.read_bytes()==original
+    home("work", stdin=b"done-many t1,t2\nrestore\n")
+    assert state.read_bytes()==original
+    # Exercise exact batch limit with nine valid keys, not a missing-key error.
+    home("limit", stdin=b"".join(f"task k{i} Task {i}\n".encode() for i in range(9)))
+    state = root/"limit/state"
+    original = state.read_bytes()
+    out = home("limit", stdin=b"done-many k0,k1,k2,k3,k4,k5,k6,k7,k8\n")
+    assert "ERR command or storage" in out and state.read_bytes()==original
+    out = home("limit", stdin=b"done-many k0,k1,k2,k3,k4,k5,k6,k7\nbrowse done 0\n")
+    assert "PAGE offset=0 shown=8 total=8 next=end" in out
+print("Atomic bounded task batch completion and reopening OK")
