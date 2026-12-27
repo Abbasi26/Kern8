@@ -56,6 +56,47 @@ static void check_rows(void) {
 static int interrupt_prompt(void *user) {
     return ++*(int *)user==3;
 }
+static void check_prompt_checkpoint(const char *file) {
+    k8n_config cfg={sizeof cfg,128,1,0,K8N_Q4,0,0};
+    k8n_engine *e=NULL;
+    assert(!k8n_open(file,&cfg,&e));
+    lite *m=e->state;
+    int32_t ids[128];
+    for (unsigned i=0;i<128;++i) ids[i]=(int32_t)((i*17+13)%e->info.vocab);
+    size_t size=m->layer_bytes*m->depth;
+    unsigned char *k=malloc(size),*v=malloc(size);
+    assert(k && v);
+    assert(!engine_step(e,0,ids,44,NULL));
+    memcpy(k,m->keys,size);
+    memcpy(v,m->values,size);
+    /* A 20-token decode leaves exactly 64 archive slots for 12 F32 rows. */
+    engine_save_prompt(e,44,21);
+    assert(!m->prompt_rows);
+    engine_save_prompt(e,44,20);
+    assert(m->prompt_rows==12);
+    assert(!engine_step(e,44,ids+44,20,NULL));
+    assert(engine_rewind(e,44) && !engine_restore_prompt(e,43));
+    assert(engine_restore_prompt(e,45)==44);
+    assert(engine_rewind(e,43) && !engine_restore_prompt(e,44));
+    for (unsigned l=0;l<m->depth;++l) {
+        size_t base=l*m->layer_bytes;
+        size_t row=(size_t)m->kv_dim*sizeof(float);
+        /* Sinks 0..7, the current 32 full rows and the four archived rows. */
+        for (unsigned i=0;i<44;++i) {
+            size_t off=i<8?i*row:i<12?m->hot_bytes+(i-8)*m->row:i*row;
+            size_t width=i>=8 && i<12?m->row:row;
+            assert(!memcmp(k+base+off,m->keys+base+off,width));
+            assert(!memcmp(v+base+off,m->values+base+off,width));
+        }
+    }
+    engine_save_prompt(e,44,20);
+    k8n_reset(e);
+    assert(!engine_restore_prompt(e,44));
+    free(k);
+    free(v);
+    k8n_close(e);
+    puts("Q4 exact prompt boundary, byte equality, budget and reset OK");
+}
 static int receive(void *user,int32_t token,const char *s,uint32_t n) {
     (void)s;(void)n;
     assert(token==432);
@@ -64,6 +105,7 @@ static int receive(void *user,int32_t token,const char *s,uint32_t n) {
 int main(int argc,char **argv) {
     check_rows();
     if (argc==1) return 0;
+    check_prompt_checkpoint(argv[1]);
     k8n_config cfg={sizeof cfg,128,1,0,0,0,0};
     k8n_engine *engine=NULL;
     k8n_memory report={0};
@@ -137,4 +179,5 @@ int main(int argc,char **argv) {
     assert(!k8n_generate(engine,tokens,n,1,receive,NULL,&cancel,&st) && st.reused==4);
     k8n_close(engine);
     puts("ABI cancellation and reuse passed");
+    return 0;
 }

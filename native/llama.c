@@ -103,6 +103,14 @@ int engine_tokens(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap
     *n=(uint32_t)length;
     return 0;
 }
+/* libllama owns its KV storage and handles prefix removal itself. */
+void engine_save_prompt(k8n_engine *e,unsigned pos,unsigned limit) {
+    (void)e; (void)pos; (void)limit;
+}
+unsigned engine_restore_prompt(k8n_engine *e,unsigned matched) {
+    (void)e; (void)matched;
+    return 0;
+}
 int engine_rewind(k8n_engine *e,unsigned pos) {
     direct *d=e->state;
     llama_memory_t mem=llama_get_memory(d->ctx);

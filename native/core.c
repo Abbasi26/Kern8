@@ -137,7 +137,10 @@ int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
     int rc=0;
     unsigned pos=0;
     while (pos+1<n && pos<e->filled && ids[pos]==e->history[pos]) ++pos;
-    if (pos<e->filled && engine_rewind(e,pos)) {k8n_reset(e); pos=0;}
+    if (pos<e->filled && engine_rewind(e,pos)) {
+        pos=engine_restore_prompt(e,pos);
+        if (!pos) k8n_reset(e);
+    }
     s->reused=pos;
     memcpy(e->history,ids,n*sizeof *ids);
     while (pos+1<n) {
@@ -147,6 +150,7 @@ int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
         if (engine_step(e,pos,ids+pos,take,NULL)) {rc=K8N_BACKEND;goto done;}
         pos+=take;
     }
+    engine_save_prompt(e,pos,limit);
     unsigned misses=0;
     while (s->generated<limit) {
         if (poll && poll(user)) {rc=K8N_CANCELLED;break;}

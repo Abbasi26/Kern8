@@ -69,6 +69,17 @@ for draft in ('0', '8'):
     assert stats[2]['reused'] == 0
     if draft == '8':
         assert stats[0]['proposed'] > 0
+# Recover an exact boundary even when generation has advanced beyond the
+# eight draft rows. Identical and extended inputs must still agree with cold.
+anchor = ' '.join([prompt]*11)
+branches = [anchor, anchor, anchor+' hello', prompt, anchor, anchor]
+cold, _, _ = run(lite, ['--kv','q4','--cold'], branches)
+for draft in ('0','8'):
+    warm, info, stats = run(lite, ['--kv','q4','--draft',draft], branches)
+    assert info['kv_bytes']==82560 and warm==cold
+    assert stats[0]['prompt']==45 and stats[1]['reused']==44 and stats[5]['reused']==44, stats
+    assert stats[2]['reused']>=44
+    print('Q4 exact boundary reuse', draft, [x['reused'] for x in stats])
 # Planning only emits one structured report and never waits on stdin.
 def plan(args, code=0, file=model):
     proc = subprocess.run([lite, file, '--plan', *args], input=b'ignored prompt\n',
@@ -162,6 +173,11 @@ with tempfile.TemporaryDirectory() as tmp:
     run(lite, ['--kv-mib', '1', '--kv', 'q8'], file=path, code=6)
     # Extend metadata only to stress the cache. No model quality inference here.
     if len(sys.argv)>2:
+        repeated = ' '.join([prompt]*930)
+        ids, memory, counts = run(lite, ["--kv-mib", "1"], [repeated, repeated], path)
+        assert ids[0]==ids[1] and counts[1]["reused"]==counts[0]["prompt"]-1
+        assert counts[0]["prompt"]>3600 and memory["kv_bytes"]==1034880
+        print("Q4 extended prefix", counts[0]["prompt"], counts[1]["reused"], memory["kv_bytes"])
         stress = " ".join([prompt]*1010)
         _, memory, counts = run(lite, ["--kv-mib", "1"], [stress], path)
         assert counts[0]["prompt"]>4000 and memory["kv_bytes"]==1034880

@@ -27,7 +27,7 @@ typedef struct {
     layer *blocks;
     unsigned char *keys,*values;
     size_t row,layer_bytes,hot_bytes;
-    unsigned high_water;
+    unsigned high_water,prompt_boundary,prompt_rows;
     float *work;
     struct team *team;
     void *gpu;
