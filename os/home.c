@@ -122,6 +122,15 @@ static int save(const char *name,const book *b) {
     sync_directory(open(".",O_RDONLY|O_DIRECTORY));
     return 1;
 }
+/* A document group is exactly PREFIX_<canonical source line number>.
+   Do not match notebooks, nested prefixes or unrelated lookalike keys. */
+static int document_row(const item *r,const char *prefix) {
+    size_t n=strlen(prefix);
+    if (r->kind!='R' || strncmp(r->key,prefix,n) || r->key[n]!='_') return 0;
+    const char *row=r->key+n+1;
+    if (*row<'1' || *row>'9' || row[strspn(row,"0123456789")]) return 0;
+    return strlen(row)<5 || (strlen(row)==5 && strcmp(row,"65536")<=0);
+}
 #ifndef HOME_TEST
 /* Publish a fresh backup only. Never truncate an existing operator file.
    Keep the same directory descriptor through creation, cleanup and sync. */
@@ -142,15 +151,6 @@ static int export_book(const char *path,const book *b) {
 }
 
 /* Only an operator may ingest a file. Parse all records before publishing. */
-/* A document group is exactly PREFIX_<canonical source line number>.
-   Do not match notebooks, nested prefixes or unrelated lookalike keys. */
-static int document_row(const item *r,const char *prefix) {
-    size_t n=strlen(prefix);
-    if (r->kind!='R' || strncmp(r->key,prefix,n) || r->key[n]!='_') return 0;
-    const char *row=r->key+n+1;
-    if (*row<'1' || *row>'9' || row[strspn(row,"0123456789")]) return 0;
-    return strlen(row)<5 || (strlen(row)==5 && strcmp(row,"65536")<=0);
-}
 static int ingest(const char *path,const char *prefix,int replace) {
     if (*path!='/' || !key_ok(prefix) || strlen(prefix)>24) return 2;
     int fd=open(path,O_NOFOLLOW|O_NONBLOCK|O_RDONLY);
@@ -546,7 +546,16 @@ static void based(char *args) {
     }
     source_answer(selected,count,q);
 }
-static void recall(char *args,int research) {
+static void recall(char *args,int research,int scoped) {
+    char *prefix=NULL;
+    if (scoped) {
+        char *sep=strchr(args,' ');
+        if (!sep) {puts("ERR source scope");return;}
+        *sep++=0;
+        if (!key_ok(args) || strlen(args)>24) {puts("ERR source scope");return;}
+        prefix=args;
+        args=sep;
+    }
     char *question=NULL;
     if (research) {
         question=strchr(args,'|');
@@ -570,7 +579,7 @@ static void recall(char *args,int research) {
     unsigned spans[HITS],total=0,shown=0;
     for (unsigned i=0;i<data.count;++i) {
         const item *r=&data.entries[i];
-        if (r->kind!='R') continue;
+        if (r->kind!='R' || (prefix && !document_row(r,prefix))) continue;
         unsigned span=window_size(r->text,terms,count);
         if (span==UINT_MAX) continue;
         ++total;
@@ -607,6 +616,7 @@ static void help(void) {
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
          "recall TERMS | research TERMS | QUESTION\n"
+         "recall-source PREFIX TERMS | research-source PREFIX TERMS | QUESTION\n"
          "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");
 }
 static int command(char *s) {
@@ -637,7 +647,8 @@ static int command(char *s) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
     else if (!strcmp(s,"browse")) browse(arg);
-    else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"));
+    else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"),0);
+    else if (!strcmp(s,"recall-source") || !strcmp(s,"research-source")) recall(arg,!strcmp(s,"research-source"),1);
     else if (!strcmp(s,"based")) based(arg);
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));

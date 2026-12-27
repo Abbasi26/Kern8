@@ -71,6 +71,7 @@ int main(void) {
     assert(!tool("RENAME owner renamed",last) && !*pending);
     assert(!tool("PROMOTE owner",last) && !*pending);
     assert(!tool("UNPIN owner",last) && !*pending);
+    assert(!tool("RECALL-SOURCE secret site",last) && !tool("RESEARCH-SOURCE secret site | Where?",last));
     assert(!tool("RECALL site",last) && !tool("RESEARCH location | Where?",last));
     assert(!strcmp(data.entries[0].text,"Corrected"));
     const char *mutations[]={"note n New note","pin p New pin","task t New task",

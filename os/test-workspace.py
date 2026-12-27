@@ -248,3 +248,26 @@ with tempfile.TemporaryDirectory() as tmp:
     out=home("desk",stdin=b"recall pc17\nrecall bonn\n")
     assert "MATCH [src_1] PC17 moved to Berlin." in out and "Bonn" not in out and "UNKNOWN" in out
 print("Bounded source recall, stable ranking, ambiguity, abstention and refresh OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"scope.txt"
+    for prefix, content in (("desk", "Site Bonn\nSite Paris\n"), ("desk_1", "Site Berlin\n"), ("desk2", "Site London\n")):
+        doc.write_text(content)
+        home("work", "ingest", doc, prefix)
+    home("work", stdin=b"note desk_9 Site private\n")
+    state = root/"work/state"
+    original = state.read_bytes()
+    out = home("work", stdin=b"recall site\n")
+    assert "MATCHES shown=4 total=4" in out
+    out = home("work", stdin=b"recall-source desk site\nresearch-source desk site | Where?\n")
+    assert "MATCH [desk_1] Site Bonn" in out and "MATCH [desk_2] Site Paris" in out
+    assert "MATCHES shown=2 total=2" in out and "SOURCE [desk_1] Site Bonn" in out
+    assert "SOURCE [desk_2] Site Paris" in out and "ERR no model" in out
+    assert not any(x in out for x in ("Berlin", "London", "private"))
+    out = home("work", stdin=b"recall-source desk_1 site\n")
+    assert "MATCH [desk_1_1] Site Berlin" in out and "MATCHES shown=1 total=1" in out
+    out = home("work", stdin=b"recall-source missing site\nresearch-source desk Berlin | Where?\nrecall-source ../bad site\nrecall-source desk\n")
+    assert out.count("UNKNOWN")==2 and out.count("ERR source scope")==2 and "SOURCE [" not in out
+    assert state.read_bytes()==original
+print("Document scoped lexical retrieval isolates nested/unrelated prefixes OK")
