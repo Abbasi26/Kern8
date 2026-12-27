@@ -156,6 +156,10 @@ static int edit(const char *op,const char *args) {
     } else if (!strcmp(op,"done") || !strcmp(op,"open")) {
         if (i<0 || !strchr("TD",next.entries[i].kind)) return 0;
         next.entries[i].kind=op[0]=='d'?'D':'T';
+    } else if (!strcmp(op,"promote") || !strcmp(op,"unpin")) {
+        char from=op[0]=='p'?'N':'P';
+        if (i<0 || next.entries[i].kind!=from) return 0;
+        next.entries[i].kind=from=='N'?'P':'N';
     } else if (!strcmp(op,"delete")) {
         if (i<0) return 0;
         next.entries[i]=next.entries[--next.count];
@@ -164,7 +168,13 @@ static int edit(const char *op,const char *args) {
         if (!split || split-args>KEY) return 0;
         char k[KEY+1]={0};
         memcpy(k,args,(size_t)(split-args));
-        if (!strcmp(op,"update")) {
+        if (!strcmp(op,"rename")) {
+            int target=lookup(&next,k);
+            const char *replacement=split+1;
+            if (target<0 || next.entries[target].kind=='R' || !key_ok(replacement) ||
+                lookup(&next,replacement)>=0) return 0;
+            strcpy(next.entries[target].key,replacement);
+        } else if (!strcmp(op,"update")) {
             int target=lookup(&next,k);
             const char *value=split+1;
             if (target<0 || next.entries[target].kind=='R' || !*value ||
@@ -434,6 +444,7 @@ static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
          "note KEY TEXT | pin KEY TEXT | task KEY TEXT | done KEY | open KEY\n"
          "get KEY | find TEXT | list | tasks | update KEY TEXT | delete KEY | snapshot | restore\n"
+         "rename OLD NEW | promote KEY | unpin KEY\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
          "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");

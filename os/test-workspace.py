@@ -128,3 +128,28 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "ERR " in out and "SOURCE [" not in out, out
     assert state.read_bytes()==original
 print("Explicit bounded multi-source selection and atomic validation OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"source.txt"
+    doc.write_text("Original source\n")
+    home("work", "ingest", doc, "src")
+    home("work", stdin=b"note draft Local fact\npin existing Old pin\ntask todo Follow up\ndone todo\nsnapshot\n")
+    out = home("work", stdin=b"rename draft fact\nrename todo finished\npromote fact\nunpin existing\nbrowse all 0\n")
+    assert out.count("OK saved")==4 and "P fact Local fact" in out
+    assert "N existing Old pin" in out and "D finished Follow up" in out
+    assert "R src_1 Original source" in out and "PAGE offset=0 shown=4 total=4 next=end" in out
+    state = root/"work/state"
+    original = state.read_bytes()
+    out = home("work", stdin=b"rename fact existing\nrename fact fact\nrename fact bad key\nrename fact ../bad\nrename src_1 changed\nrename missing x\npromote finished\nunpin src_1\npromote fact\nunpin existing\n")
+    assert out.count("ERR")==10 and state.read_bytes()==original
+    assert "P fact Local fact" in home("work", stdin=b"get fact\n")
+    assert "(empty)" in home("work", stdin=b"get draft\n")
+    target = root/"organized.k8"
+    home("work", "export", target)
+    home("copy", "import", target)
+    assert "P fact Local fact" in home("copy",stdin=b"get fact\n")
+    assert "D finished Follow up" in home("copy",stdin=b"get finished\n")
+    out = home("work", stdin=b"restore\nget draft\nget todo\nget existing\n")
+    assert "N draft Local fact" in out and "D todo Follow up" in out and "P existing Old pin" in out
+print("Operator organization preserves contents, type, provenance, snapshot and transfer OK")
