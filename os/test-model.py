@@ -23,16 +23,17 @@ with tempfile.TemporaryDirectory() as tmp:
                        "agent 17 * 23\nagent What is 29 * 37?\nreject\nreset\n"
                        "raw Once upon a time\nraw Once upon a time\nrename-source guide manual\n"
                        "raw Once upon a time\nraw Once upon a time\nrename-source manual manual\n"
-                       "raw Once upon a time\nrecall-source guide site\nrecall-source manual site\nquit\n")
+                       "raw Once upon a time\nrecall-source guide site\nrecall-source manual site\nremove-source manual\nraw Once upon a time\nraw Once upon a time\nremove-source manual\nraw Once upon a time\nrecall-source manual site\nquit\n")
     print(run.stdout)
     assert "model=loaded ctx=2048 kv=3 kv_bytes=19126272" in run.stdout
     assert "reused=4 generated=8" in run.stdout
     assert run.stdout.count("EXTRACT [guide_1] Bonn\n")==3 and "\nUNKNOWN\n" in run.stdout
     assert "SOURCE [guide_1] Site PC17 is Bonn." in run.stdout
     assert run.stdout.count("USAGE prompt=")>=4 and "ERR inference" not in run.stdout
-    assert (Path(tmp)/"desk/state").read_text()=="K8HOME1\nR manual_1 Site PC17 is Bonn.\nEND\n"
+    assert (Path(tmp)/"desk/state").read_text()=="K8HOME1\nEND\n"
     assert "DIRECT CALC 391" in run.stdout and "guide_2" not in run.stdout
     assert "INPUT 29 * 37\nTOOL 1073\n" in run.stdout
-    assert list(map(int,re.findall(r"reused=(\d+) generated=8",run.stdout)))[-5:] == [0,4,0,4,4]
+    assert list(map(int,re.findall(r"reused=(\d+) generated=8",run.stdout)))[-8:] == [0,4,0,4,4,0,4,4]
     assert "UNKNOWN\nMATCH [manual_1] Site PC17 is Bonn." in run.stdout
+    assert run.stdout.endswith("UNKNOWN\n")
     print("Model selected arithmetic; native operands and result verified")

@@ -220,6 +220,14 @@ static int edit(const char *op,const char *args) {
             if (!part[len]) break;
             part+=len+1;
         }
+    } else if (!strcmp(op,"remove-source")) {
+        if (!key_ok(args) || strlen(args)>24) return 0;
+        unsigned retained=0;
+        for (unsigned j=0;j<data.count;++j)
+            if (!document_row(&data.entries[j],args))
+                next.entries[retained++]=data.entries[j];
+        if (retained==data.count) return 0;
+        next.count=retained;
     } else if (!strcmp(op,"rename-source")) {
         const char *split=strchr(args,' ');
         if (!split || split-args>24) return 0;
@@ -698,7 +706,7 @@ static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
          "note KEY TEXT | pin KEY TEXT | task KEY TEXT | done KEY | open KEY\n"
          "get KEY | find TEXT | list | tasks | update KEY TEXT | delete KEY | snapshot | restore\n"
-         "rename OLD NEW | rename-source OLD NEW | promote KEY | unpin KEY\n"
+         "rename OLD NEW | rename-source OLD NEW | remove-source PREFIX | promote KEY | unpin KEY\n"
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"

@@ -106,6 +106,14 @@ int main(void) {
     run("rename-source old new");
     assert(!*previous && !*last && resets==before+1);
     assert(lookup(&data,"old_1")<0 && lookup(&data,"new_1")>=0 && lookup(&data,"new_3")>=0);
+    strcpy(previous,"User: current");
+    strcpy(last,"current");
+    before=resets;
+    run("remove-source old");
+    assert(!strcmp(previous,"User: current") && !strcmp(last,"current") && resets==before);
+    run("remove-source new");
+    assert(!*previous && !*last && resets==before+1);
+    assert(lookup(&data,"new_1")<0 && lookup(&data,"new_3")<0 && lookup(&data,"collision_3")>=0);
     char out[OUT];
     char expr[LINE];
     assert(expression("What is 29 * 37?",expr) && !strcmp(expr,"29 * 37"));
