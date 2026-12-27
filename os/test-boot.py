@@ -19,7 +19,7 @@ def check(args, extra=()):
     p=sp.run(args,stdin=sp.DEVNULL,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=120)
     log=p.stdout.decode('utf-8','replace')
     print(log)
-    for value in ('KERN8 SNAPSHOT RESCUE PASS', 'KERN8 HOME ORGANIZATION PASS', 'KERN8 HOME MULTI SOURCE PASS', 'KERN8 HOME CONTEXT PASS', 'KERN8 HOME BROWSE PASS', 'KERN8 HOME REFRESH PASS', 'KERN8 HOME Q4 DOCUMENT PASS', 'KERN8 VAULT TRANSFER PASS', 'KERN8 HOME SESSION PASS', 'KERN8 HOME UPDATE PASS', 'KERN8 OS CPU PREVIEW READY', PASS, TOKENS, 'Model SHA256 mismatch', 'KERN8 OS RAM BUDGET REFUSED', 'KERN8 OS RAM OVERRIDE GUARDED', 'KERN8 OS STDIN FRAMING GUARDED', *extra):
+    for value in ('KERN8 SOURCE RECALL PASS', 'KERN8 SNAPSHOT RESCUE PASS', 'KERN8 HOME ORGANIZATION PASS', 'KERN8 HOME MULTI SOURCE PASS', 'KERN8 HOME CONTEXT PASS', 'KERN8 HOME BROWSE PASS', 'KERN8 HOME REFRESH PASS', 'KERN8 HOME Q4 DOCUMENT PASS', 'KERN8 VAULT TRANSFER PASS', 'KERN8 HOME SESSION PASS', 'KERN8 HOME UPDATE PASS', 'KERN8 OS CPU PREVIEW READY', PASS, TOKENS, 'Model SHA256 mismatch', 'KERN8 OS RAM BUDGET REFUSED', 'KERN8 OS RAM OVERRIDE GUARDED', 'KERN8 OS STDIN FRAMING GUARDED', *extra):
         if value not in log: raise AssertionError(f'Boot did not report {value!r}')
     if p.returncode or 'KERN8 OS SELFTEST FAIL' in log:
         raise AssertionError(f'Guest failed, QEMU exit={p.returncode}')
@@ -214,7 +214,7 @@ def check_cold_home(direct, boot, fixture):
         sp.run(['mcopy', '-i', str(model), str(fixture), '::/tiny.gguf'], check=True)
         model_before = media_digest(model)
         backup_before = media_digest(backup)
-        def session(commands, readonly, data_disk=backup):
+        def session(commands, readonly, data_disk=backup, crash=False):
             args = direct + ['-kernel', str(boot/'vmlinuz'), '-initrd', str(boot/'initrd.gz'),
                              '-append', 'quiet console=ttyS0,115200', '-drive',
                              f'if=virtio,format=raw,readonly=on,file={model}', '-drive',
@@ -243,11 +243,17 @@ def check_cold_home(direct, boot, fixture):
                         guest.stdin.write(wire.encode())
                         guest.stdin.flush()
                         wait(marker.encode(), exact=True)
-                    guest.stdin.write(b'poweroff -f\n')
-                    guest.stdin.flush()
-                    wait(b'Power down')
-                    guest.wait(timeout=10)
-                if guest.returncode:
+                    if crash:
+                        # The guest has acknowledged the command but never gets
+                        # an opportunity to sync, detach or power down cleanly.
+                        guest.kill()
+                        guest.wait(timeout=10)
+                    else:
+                        guest.stdin.write(b'poweroff -f\n')
+                        guest.stdin.flush()
+                        wait(b'Power down')
+                        guest.wait(timeout=10)
+                if (crash and guest.returncode != -9) or (not crash and guest.returncode):
                     raise AssertionError('Cold Home guest poweroff failed')
             finally:
                 if guest.poll() is None:
@@ -345,20 +351,28 @@ def check_cold_home(direct, boot, fixture):
                         {'rw','nodev','nosuid','noexec'} <= set(line.split()[3].split(','))
                         for line in saved)):
             raise AssertionError('Private store write and detach failed')
+        interrupted = session([
+            attach,
+            "printf 'task check First\\nsnapshot\\ndone check\\nquit\\n' | kern8-home --store desk_7 interrupted"
+        ], 'off', store, crash=True)
+        if interrupted.count('OK saved') != 2 or 'OK snapshot' not in interrupted:
+            raise AssertionError('Unconfirmed writes before simulated guest loss')
         reopened = session([
             'test ! -e /run/home/desk && ! grep -q " /store " /proc/mounts',
             attach,
+            "printf 'tasks\\nrestore\\ntasks\\nquit\\n' | kern8-home --store desk_7 interrupted",
             f'! kern8-home --store desk_7 --q4 desk /models/tiny.gguf {"0"*64} </dev/null',
             f"printf 'list\\nstatus\\nraw Once upon a time\\nrestore\\ntasks\\nquit\\n' | kern8-home --store desk_7 --q4 desk /models/tiny.gguf {model_sha}",
             'test ! -e /run/home/desk && kern8-store detach desk_7 && umount /models'], 'off', store)
         if (not {'N device PC17 | P site Bonn | D todo Verify | R guide_1 Site PC17 is Bonn.',
-                 'T todo Verify', 'Model SHA256 mismatch', 'Home store detached: desk_7'} <= set(reopened)
+                 'T todo Verify', 'Model SHA256 mismatch', 'Home store detached: desk_7',
+                 'D check First', 'T check First'} <= set(reopened)
                 or not any(line.startswith('HOME used=4/128 model=loaded ') and ' kv=3 ' in line for line in reopened)
                 or not any(line.startswith('USAGE prompt=5 reused=0 generated=8 ') for line in reopened)
                 or media_digest(model) != model_before):
             raise AssertionError('Cold private store recovery failed')
         sp.run(['e2fsck', '-fn', str(store)], check=True)
-        print('Persistent Home passed: fresh guests, independent RAM, Q4, snapshot, clean ext4, unchanged model')
+        print('Persistent Home passed: fresh guests, independent RAM, Q4, SIGKILL recovery, snapshot, clean ext4, unchanged model')
 
 
 def main():

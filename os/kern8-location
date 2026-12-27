@@ -4,8 +4,10 @@ if [ "${1:-}" = --store ]; then
   [ "$#" -ge 3 ] || { echo 'Expected --store ID and arguments' >&2; exit 2; }
   cd /store/workspaces
   /bin/kern8-store check "$2"
+  echo "Home storage: ext4 ($2)" >&2
   shift 2
 else
   mkdir -p /run/home
   cd /run/home
+  echo 'Home storage: volatile RAM' >&2
 fi

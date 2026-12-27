@@ -126,6 +126,11 @@ printf '%s\n' "$page" | grep -qx 'R guide_3 Location Bonn'
 printf '%s\n' "$page" | grep -qx 'PAGE offset=0 shown=1 total=1 next=end'
 printf '%s\n' "$page" | grep -qx 'PAGE offset=1 shown=0 total=1 next=end'
 echo 'KERN8 HOME BROWSE PASS'
+matches=$(printf 'recall bonn location\nresearch berlin | Where?\nquit\n' | kern8-home docs)
+printf '%s\n' "$matches" | grep -qx 'MATCH \[guide_3\] Location Bonn'
+printf '%s\n' "$matches" | grep -qx 'MATCHES shown=1 total=1'
+printf '%s\n' "$matches" | grep -qx 'UNKNOWN'
+echo 'KERN8 SOURCE RECALL PASS'
 printf '\nLocation Berlin\n' > /tmp/updated.txt
 if kern8-vault ingest docs /tmp/updated.txt guide; then exit 1; fi
 kern8-vault replace-source docs /tmp/updated.txt guide

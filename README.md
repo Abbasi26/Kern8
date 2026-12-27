@@ -6,7 +6,7 @@
 
 [Kern8 OS: offline bootfähige CPU-Preview](docs/OS.md) · [Kern8 Native: Speicherplanung und Budgetkontrolle](docs/NATIVE.md#speicherplan-vor-dem-start-kern8-native--lite)
 
-**[Kern8 Home starten](docs/HOME.md)** · Native C17-Arbeitsbereiche mit Notizen, Aufgaben, Dokumenten, Rechner und lokaler Lite-Inferenz. [OS-Build und Tests](https://github.com/Abbasi26/Kern8/actions/workflows/os.yml)
+**[Kern8 Home starten](docs/HOME.md)** · Native C17-Arbeitsbereiche mit Notizen, Aufgaben, Quellensuche und lokaler Lite-Inferenz. [Dauerhafter Speicher und Snapshot-Rettung](docs/HOME.md#dauerhafter-arbeitsbereich-im-gast) sind optional. [OS-Build und Tests](https://github.com/Abbasi26/Kern8/actions/workflows/os.yml)
 
 ## Direkt ohne Modellserver
 

@@ -17,12 +17,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert refused.returncode==6, refused
     run = sp.run(cmd,env=env,cwd=tmp,text=True,capture_output=True,timeout=300,check=True,
                  input="status\nraw Once upon a time\nraw Once upon a time\n"
-                       "based guide_1 Where is PC17?\nreset\n"
+                       "based guide_1 Where is PC17?\nresearch site pc17 | Where is PC17?\n"
+                       "research PC170 | Where is PC170?\nreset\n"
                        "agent 17 * 23\nagent What is 29 * 37?\nreject\nquit\n")
     print(run.stdout)
     assert "model=loaded ctx=2048 kv=3 kv_bytes=19126272" in run.stdout
     assert "reused=4 generated=8" in run.stdout
-    assert "EXTRACT [guide_1] Bonn" in run.stdout
+    assert run.stdout.count("EXTRACT [guide_1] Bonn\n")==2 and "\nUNKNOWN\n" in run.stdout
     assert "SOURCE [guide_1] Site PC17 is Bonn." in run.stdout
     assert run.stdout.count("USAGE prompt=")>=4 and "ERR inference" not in run.stdout
     assert (Path(tmp)/"desk/state").read_text()=="K8HOME1\nR guide_1 Site PC17 is Bonn.\nEND\n"
