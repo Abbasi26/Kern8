@@ -331,3 +331,33 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "DOCUMENT [p] lines=1 first=65536 last=65536" in out
     assert "DOCUMENTS offset=0 shown=1 total=1 ungrouped=3 next=end" in out
 print("Bounded document catalog, exact groups, metadata only, legacy counts OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"sources.txt"
+    doc.write_text("Old one\n\nOld three\n")
+    home("work", "ingest", doc, "guide")
+    home("work", "ingest", doc, "guide_1")
+    home("work", "ingest", doc, "occupied")
+    home("work", stdin=b"note conflict_1 Personal note\nnote guide_2 Other note\nsnapshot\n")
+    state = root/"work/state"
+    previous = state.read_bytes()
+    for arg in ("guide occupied", "guide conflict", "missing new", "guide guide", "guide ../bad",
+                "guide " + "x"*25, "guide a b", "guide", "guide  new"):
+        assert "ERR" in home("work", stdin=f"rename-source {arg}\n".encode())
+        assert state.read_bytes() == previous
+    out = home("work", stdin=b"rename-source guide manual\ndocuments 0\nrecall-source manual old\nrecall-source guide old\nbrowse all 0\n")
+    assert "OK saved" in out
+    assert "DOCUMENT [manual] lines=2 first=1 last=3" in out
+    assert "DOCUMENT [guide]" not in out
+    assert "MATCH [manual_1] Old one" in out and "MATCH [manual_3] Old three" in out
+    assert "UNKNOWN" in out
+    assert "R guide_1_1 Old one" in out and "N guide_2 Other note" in out
+    assert "R occupied_1 Old one" in out and "N conflict_1 Personal note" in out
+    target = root/"renamed.k8"
+    home("work", "export", target)
+    home("copy", "import", target)
+    assert "R manual_3 Old three" in home("copy", stdin=b"get manual_3\n")
+    home("work", stdin=b"restore\n")
+    assert state.read_bytes() == previous
+print("Atomic document prefix rename preserves rows, neighbors, snapshot and transfer OK")

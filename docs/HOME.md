@@ -215,7 +215,7 @@ beschränkt der Betreiber dieselbe Suche auf genau ein importiertes Dokument
 und private Notizen sind ausgeschlossen. Ein unbekannter Präfix liefert
 `UNKNOWN`, ein ungültiger Präfix einen Fehler. Die Treffergrenzen gelten
 innerhalb des Dokuments; es gibt keinen Rückfall auf die globale Suche.
-`documents OFFSET` listet bis zu acht Dokumentpräfixe alphabetisch, mit Anzahl und erster/letzter gespeicherter Zeilennummer. Die Ausgabe enthält keinen Quelltext; Lücken durch Leerzeilen bleiben sichtbar. Nicht zu einem kanonischen Dokument gehörende Quellschlüssel aus importierten Sicherungen werden separat als `ungrouped` gezählt. `next` gibt den nächsten Offset oder `end` an. Die neuen Befehle sind dem Betreiber vorbehalten.
+`documents OFFSET` listet bis zu acht Dokumentpräfixe alphabetisch, mit Anzahl und erster/letzter gespeicherter Zeilennummer. Die Ausgabe enthält keinen Quelltext; Lücken durch Leerzeilen bleiben sichtbar. Nicht zu einem kanonischen Dokument gehörende Quellschlüssel aus importierten Sicherungen werden separat als `ungrouped` gezählt. `next` gibt den nächsten Offset oder `end` an. Die neuen Befehle sind dem Betreiber vorbehalten. Mit `rename-source OLD NEW` verschiebt der Operator alle kanonischen Zeilen eines vorhandenen Dokumentpräfixes atomar zu einem freien Präfix (höchstens 24 Zeichen). Zeilennummern, Inhalte und verschachtelte Dokumente bleiben erhalten; ein bereits verwendetes Zielpräfix oder eine Schlüsselkollision verwirft die ganze Umbenennung. Alte Quellenverweise werden ungültig, der Modellkontext wird zurückgesetzt. Ein vorheriger Snapshot bleibt wiederherstellbar.
 
 ## Anwendungen und Grenzen
 

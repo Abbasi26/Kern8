@@ -70,6 +70,7 @@ int main(void) {
     assert(!tool("BROWSE all 0",last) && !*pending);
     assert(!tool("DOCUMENTS 0",last) && !*pending);
     assert(!tool("RENAME owner renamed",last) && !*pending);
+    assert(!tool("RENAME-SOURCE old new",last) && !*pending);
     assert(!tool("PROMOTE owner",last) && !*pending);
     assert(!tool("DONE-MANY call,other",last) && !*pending);
     assert(!tool("OPEN-MANY call,other",last) && !*pending);
@@ -97,6 +98,14 @@ int main(void) {
     run("rename owner owner");
     run("promote owner");
     assert(!strcmp(previous,"User: current") && !strcmp(last,"current") && resets==before);
+    assert(insert(&data,'R',"old_1","Source"));
+    assert(insert(&data,'R',"old_3","Source three"));
+    assert(insert(&data,'N',"collision_3","Keep"));
+    run("rename-source old collision");
+    assert(!strcmp(previous,"User: current") && !strcmp(last,"current") && resets==before);
+    run("rename-source old new");
+    assert(!*previous && !*last && resets==before+1);
+    assert(lookup(&data,"old_1")<0 && lookup(&data,"new_1")>=0 && lookup(&data,"new_3")>=0);
     char out[OUT];
     char expr[LINE];
     assert(expression("What is 29 * 37?",expr) && !strcmp(expr,"29 * 37"));
