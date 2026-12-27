@@ -105,6 +105,14 @@ kern8-vault import clone /tmp/test.k8 "$digest"
 if kern8-vault import clone /tmp/test.k8 "$digest"; then exit 1; fi
 printf 'get site\nquit\n' | kern8-home clone | grep -qx 'P site Bonn'
 echo 'KERN8 VAULT TRANSFER PASS'
+printf 'task repair Check\nsnapshot\ndone repair\nquit\n' | kern8-home broken
+printf 'incomplete\n' > /run/home/broken/state
+if kern8-home broken </dev/null; then exit 1; fi
+receipt=$(kern8-vault recover broken /tmp/repaired.k8)
+kern8-vault import repaired /tmp/repaired.k8 "${receipt%% *}"
+printf 'tasks\nquit\n' | kern8-home repaired | grep -qx 'T repair Check'
+grep -qx 'incomplete' /run/home/broken/state
+echo 'KERN8 SNAPSHOT RESCUE PASS'
 printf 'Example\n\nLocation Bonn\n' > /tmp/guide.txt
 kern8-vault ingest docs /tmp/guide.txt guide
 lookup=$(printf 'find Bonn\nstatus\nraw Once upon a time\nquit\n' |

@@ -184,3 +184,35 @@ with tempfile.TemporaryDirectory() as tmp:
     home("work", stdin=b"restore\n")
     assert state.read_bytes()==previous
 print("Atomic source document refresh without mixing groups OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    target = root/"recovered.k8"
+    for op in ("export","recover"):
+        home("absent",op,target,status=2)
+        assert not (root/"absent").exists() and not target.exists()
+    home("desk",stdin=b"note original keep\nsnapshot\nupdate original changed\n")
+    state, snap = root/"desk/state", root/"desk/snapshot"
+    state.write_bytes(b"broken\n")
+    original=snap.read_bytes()
+    home("desk",status=2)
+    home("desk","export",target,status=2)
+    fd = os.open(root/"desk",os.O_DIRECTORY|os.O_RDONLY)
+    fcntl.flock(fd,fcntl.LOCK_EX)
+    home("desk","recover",target,status=2)
+    os.close(fd)
+    assert not target.exists()
+    home("desk","recover",target)
+    assert target.read_bytes()==original and target.stat().st_mode & 0o777==0o600
+    home("desk","recover",target,status=2)
+    home("copy","import",target)
+    assert "N original keep" in home("copy",stdin=b"list\n")
+    assert state.read_bytes()==b"broken\n" and snap.read_bytes()==original
+    snap.write_bytes(original[:-1])
+    home("desk","recover",root/"torn.k8",status=2)
+    assert not (root/"torn.k8").exists()
+    snap.unlink()
+    snap.symlink_to(target)
+    home("desk","recover",root/"linked.k8",status=2)
+    assert not (root/"linked.k8").exists()
+print("Read-only snapshot rescue after corrupt state, lock and non-overwrite checks OK")

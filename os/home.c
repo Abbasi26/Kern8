@@ -106,14 +106,41 @@ static int write_book(int fd,const book *b) {
     ok=ok && fputs("END\n",f)>=0 && !fflush(f) && !fsync(fd);
     return !fclose(f) && ok;
 }
+/* Once rename has succeeded it is unsafe to continue editing a stale in-memory
+   book if the filesystem cannot confirm the directory entry. Re-open first. */
+static void sync_directory(int fd) {
+    if (fd<0 || fsync(fd) || close(fd)) {
+        fputs("Directory sync failed; durability uncertain, reopen workspace\n",stderr);
+        exit(2);
+    }
+}
 static int save(const char *name,const book *b) {
     char tmp[]=".new-XXXXXX";
     int fd=mkstemp(tmp);
     if (fd<0) return 0;
     if (!write_book(fd,b) || rename(tmp,name)) {unlink(tmp);return 0;}
+    sync_directory(open(".",O_RDONLY|O_DIRECTORY));
     return 1;
 }
 #ifndef HOME_TEST
+/* Publish a fresh backup only. Never truncate an existing operator file.
+   Keep the same directory descriptor through creation, cleanup and sync. */
+static int export_book(const char *path,const book *b) {
+    if (*path!='/' || !b->count) return 2;
+    const char *leaf=strrchr(path,'/')+1;
+    char *parent=strndup(path,(size_t)(leaf-path));
+    if (!parent) return 2;
+    int dir=open(parent,O_RDONLY|O_DIRECTORY);
+    free(parent);
+    if (dir<0) return 2;
+    int fd=openat(dir,leaf,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+    if (fd<0) {close(dir);return 2;}
+    int ok=write_book(fd,b);
+    if (!ok) unlinkat(dir,leaf,0);
+    sync_directory(dir);
+    return ok ? 0 : 2;
+}
+
 /* Only an operator may ingest a file. Parse all records before publishing. */
 /* A document group is exactly PREFIX_<canonical source line number>.
    Do not match notebooks, nested prefixes or unrelated lookalike keys. */
@@ -351,8 +378,11 @@ static int expression(const char *q,char *dest) {
     const char *start=strpbrk(q,"0123456789");
     if (!start) return 0;
     while (start>q && strchr("+-",start[-1])) --start;
+    /* Reject fractions like ".5 * 2", identifiers and unsupported prefixes. */
+    if (start>q && !strchr(" (:[",start[-1])) return 0;
     const char *end=start+strspn(start,"0123456789 +-*/%");
     if (strpbrk(end,"0123456789") || end-start>=LINE) return 0;
+    if (*end && end[-1]!=' ' && !strchr("?!.,:;)]",*end)) return 0;
     while (end>start && end[-1]==' ') --end;
     memcpy(dest,start,(size_t)(end-start));
     dest[end-start]=0;
@@ -508,19 +538,19 @@ static int command(char *s) {
 int main(int argc,char **argv) {
     if ((argc!=2 && argc!=4 && !(argc==5 && (!strcmp(argv[2],"ingest") || !strcmp(argv[2],"replace-source")))) || !key_ok(argv[1])) return 2;
     umask(077);
-    if ((mkdir(argv[1],0700) && errno!=EEXIST)) return 2;
+    int recovery=argc==4 && !strcmp(argv[2],"recover");
+    int exporting=argc==4 && !strcmp(argv[2],"export");
+    if (!recovery && !exporting) {
+        if (!mkdir(argv[1],0700)) sync_directory(open(".",O_RDONLY|O_DIRECTORY));
+        else if (errno!=EEXIST) return 2;
+    }
     int dir=open(argv[1],O_DIRECTORY|O_NOFOLLOW|O_RDONLY);
-    if (dir<0 || flock(dir,LOCK_EX|LOCK_NB) || fchdir(dir) || !load_book("state",&data,1)) {
+    if (dir<0 || flock(dir,LOCK_EX|LOCK_NB) || fchdir(dir) ||
+        !load_book(recovery?"snapshot":"state",&data,!recovery)) {
         fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
     }
     if (argc==5) return ingest(argv[3],argv[4],!strcmp(argv[2],"replace-source"));
-    if (argc==4 && !strcmp(argv[2],"export")) {
-        if (argv[3][0]!='/' || !data.count) return 2;
-        int fd=open(argv[3],O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
-        if (fd<0) return 2;
-        if (!write_book(fd,&data)) {unlink(argv[3]);return 2;}
-        return 0;
-    }
+    if (exporting || recovery) return export_book(argv[3],&data);
     if (argc==4 && !strcmp(argv[2],"import")) {
         if (argv[3][0]!='/' || data.count || !load_book(argv[3],&data,0) ||
             !data.count || !save("state",&data)) return 2;

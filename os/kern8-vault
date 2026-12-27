@@ -4,7 +4,7 @@ set -eu
 umask 077
 . /bin/kern8-location
 usage() {
-  echo 'Usage: kern8-vault [--store ID] export SPACE /path/new.k8 | import EMPTY_SPACE /path/data.k8 SHA256 | ingest|replace-source SPACE /path/source.txt PREFIX' >&2
+  echo 'Usage: kern8-vault [--store ID] export|recover SPACE /path/new.k8 | import EMPTY_SPACE /path/data.k8 SHA256 | ingest|replace-source SPACE /path/source.txt PREFIX' >&2
   exit 2
 }
 [ "$#" -ge 3 ] || usage
@@ -20,9 +20,9 @@ case "$1" in
   ingest|replace-source)
     [ "$#" = 4 ] && [ -f "$path" ] || usage
     exec /bin/k8home "$space" "$1" "$path" "$4" ;;
-  export)
+  export|recover)
     [ "$#" = 3 ] && [ -d "$space" ] || usage
-    /bin/k8home "$space" export "$path"
+    /bin/k8home "$space" "$1" "$path"
     sha256sum "$path" ;;
   import)
     [ "$#" = 4 ] && [ -f "$path" ] || usage
