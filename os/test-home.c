@@ -70,12 +70,14 @@ int main(void) {
     assert(!tool("BROWSE all 0",last) && !*pending);
     assert(!tool("RENAME owner renamed",last) && !*pending);
     assert(!tool("PROMOTE owner",last) && !*pending);
+    assert(!tool("DONE-MANY call,other",last) && !*pending);
+    assert(!tool("OPEN-MANY call,other",last) && !*pending);
     assert(!tool("UNPIN owner",last) && !*pending);
     assert(!tool("RECALL-SOURCE secret site",last) && !tool("RESEARCH-SOURCE secret site | Where?",last));
     assert(!tool("RECALL site",last) && !tool("RESEARCH location | Where?",last));
     assert(!strcmp(data.entries[0].text,"Corrected"));
     const char *mutations[]={"note n New note","pin p New pin","task t New task",
-                              "done t","open t","rename t work","promote n","unpin n","delete work","restore"};
+                              "done t","open t","done-many t,call","open-many t,call","rename t work","promote n","unpin n","delete work","restore"};
     for (unsigned j=0;j<sizeof mutations/sizeof *mutations;++j) {
         strcpy(previous,"User: stale");
         strcpy(last,"stale");
@@ -89,6 +91,7 @@ int main(void) {
     run("get owner");
     run("snapshot");
     run("done missing");
+    run("done-many call,missing");
     run("rename owner owner");
     run("promote owner");
     assert(!strcmp(previous,"User: current") && !strcmp(last,"current") && resets==before);

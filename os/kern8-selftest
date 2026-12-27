@@ -167,3 +167,12 @@ printf '%s\n' "$scoped_model" | grep -Eq '^USAGE prompt=|^ERR truncated line$'
 if printf '%s\n' "$scoped_model" | grep -Eq 'SOURCE \[s_2\]|EXTRACT \[s_2\]'; then exit 1; fi
 echo 'KERN8 HOME MULTI SOURCE PASS'
 echo 'KERN8 HOME Q4 DOCUMENT PASS'
+
+batch=$(printf 'task first Review\ntask second Test\nsnapshot\ndone-many first,missing\nget first\ndone-many first,second\nget first\nget second\nopen-many first,second\nget second\nrestore\nquit\n' | kern8-home batches)
+printf '%s\n' "$batch"
+printf '%s\n' "$batch" | grep -qx 'ERR command or storage'
+printf '%s\n' "$batch" | grep -qx 'T first Review'
+printf '%s\n' "$batch" | grep -qx 'D first Review'
+printf '%s\n' "$batch" | grep -qx 'D second Test'
+printf '%s\n' "$batch" | grep -qx 'T second Test'
+echo 'KERN8 HOME TASK BATCH PASS'

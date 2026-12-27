@@ -202,6 +202,24 @@ static int edit(const char *op,const char *args) {
     } else if (!strcmp(op,"done") || !strcmp(op,"open")) {
         if (i<0 || !strchr("TD",next.entries[i].kind)) return 0;
         next.entries[i].kind=op[0]=='d'?'D':'T';
+    } else if (!strcmp(op,"done-many") || !strcmp(op,"open-many")) {
+        /* Validate every explicit key before publishing a single transaction. */
+        const char *part=args;
+        unsigned selected=0;
+        unsigned char seen[CAP]={0};
+        for (;;) {
+            size_t len=strcspn(part,",");
+            if (!len || len>KEY || selected==8) return 0;
+            char key[KEY+1]={0};
+            memcpy(key,part,len);
+            int target=key_ok(key)?lookup(&next,key):-1;
+            if (target<0 || seen[target] || !strchr("TD",next.entries[target].kind)) return 0;
+            seen[target]=1;
+            ++selected;
+            next.entries[target].kind=op[0]=='d'?'D':'T';
+            if (!part[len]) break;
+            part+=len+1;
+        }
     } else if (!strcmp(op,"promote") || !strcmp(op,"unpin")) {
         char from=op[0]=='p'?'N':'P';
         if (i<0 || next.entries[i].kind!=from) return 0;
@@ -613,6 +631,7 @@ static void help(void) {
          "note KEY TEXT | pin KEY TEXT | task KEY TEXT | done KEY | open KEY\n"
          "get KEY | find TEXT | list | tasks | update KEY TEXT | delete KEY | snapshot | restore\n"
          "rename OLD NEW | promote KEY | unpin KEY\n"
+         "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
          "recall TERMS | research TERMS | QUESTION\n"
