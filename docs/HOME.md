@@ -188,6 +188,7 @@ quit
 ~~~text
 recall site pc17
 research site pc17 | Where is PC17?
+documents 0
 recall-source guide site pc17
 research-source guide site pc17 | Where is PC17?
 ~~~
@@ -214,7 +215,7 @@ beschränkt der Betreiber dieselbe Suche auf genau ein importiertes Dokument
 und private Notizen sind ausgeschlossen. Ein unbekannter Präfix liefert
 `UNKNOWN`, ein ungültiger Präfix einen Fehler. Die Treffergrenzen gelten
 innerhalb des Dokuments; es gibt keinen Rückfall auf die globale Suche.
-Die neuen Befehle sind dem Betreiber vorbehalten.
+`documents OFFSET` listet bis zu acht Dokumentpräfixe alphabetisch, mit Anzahl und erster/letzter gespeicherter Zeilennummer. Die Ausgabe enthält keinen Quelltext; Lücken durch Leerzeilen bleiben sichtbar. Nicht zu einem kanonischen Dokument gehörende Quellschlüssel aus importierten Sicherungen werden separat als `ungrouped` gezählt. `next` gibt den nächsten Offset oder `end` an. Die neuen Befehle sind dem Betreiber vorbehalten.
 
 ## Anwendungen und Grenzen
 

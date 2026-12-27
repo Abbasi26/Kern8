@@ -176,3 +176,11 @@ printf '%s\n' "$batch" | grep -qx 'D first Review'
 printf '%s\n' "$batch" | grep -qx 'D second Test'
 printf '%s\n' "$batch" | grep -qx 'T second Test'
 echo 'KERN8 HOME TASK BATCH PASS'
+
+catalog=$(printf 'documents 0\nquit\n' | kern8-home docs)
+printf '%s\n' "$catalog"
+printf '%s\n' "$catalog" | grep -Fx 'DOCUMENT [guide] lines=1 first=2 last=2'
+printf '%s\n' "$catalog" | grep -Fx 'DOCUMENT [guide_1] lines=1 first=1 last=1'
+printf '%s\n' "$catalog" | grep -Fx 'DOCUMENTS offset=0 shown=2 total=2 ungrouped=0 next=end'
+if printf '%s\n' "$catalog" | grep -q Berlin; then exit 1; fi
+echo 'KERN8 HOME DOCUMENT CATALOG PASS'
