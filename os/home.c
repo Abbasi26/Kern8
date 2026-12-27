@@ -220,6 +220,31 @@ static int edit(const char *op,const char *args) {
             if (!part[len]) break;
             part+=len+1;
         }
+    } else if (!strcmp(op,"rename-source")) {
+        const char *split=strchr(args,' ');
+        if (!split || split-args>24) return 0;
+        char old[25]={0};
+        memcpy(old,args,(size_t)(split-args));
+        const char *replacement=split+1;
+        size_t length=strlen(replacement);
+        if (!key_ok(old) || length>24 || !key_ok(replacement) ||
+            !strcmp(old,replacement)) return 0;
+        unsigned renamed=0;
+        for (unsigned j=0;j<data.count;++j) {
+            const item *r=&data.entries[j];
+            if (document_row(r,replacement)) return 0;
+            if (!document_row(r,old)) continue;
+            const char *suffix=r->key+strlen(old);
+            char key[KEY+1];
+            /* Canonical suffix is '_' followed by at most five digits. */
+            if (length+strlen(suffix)>KEY) return 0;
+            memcpy(key,replacement,length);
+            strcpy(key+length,suffix);
+            if (lookup(&data,key)>=0) return 0;
+            strcpy(next.entries[j].key,key);
+            ++renamed;
+        }
+        if (!renamed) return 0;
     } else if (!strcmp(op,"promote") || !strcmp(op,"unpin")) {
         char from=op[0]=='p'?'N':'P';
         if (i<0 || next.entries[i].kind!=from) return 0;
@@ -673,7 +698,7 @@ static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
          "note KEY TEXT | pin KEY TEXT | task KEY TEXT | done KEY | open KEY\n"
          "get KEY | find TEXT | list | tasks | update KEY TEXT | delete KEY | snapshot | restore\n"
-         "rename OLD NEW | promote KEY | unpin KEY\n"
+         "rename OLD NEW | rename-source OLD NEW | promote KEY | unpin KEY\n"
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"

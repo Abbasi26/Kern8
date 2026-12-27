@@ -271,12 +271,14 @@ def check_cold_home(direct, boot, fixture):
             mount + ' && mount -t vfat -o rw,nosuid,nodev,noexec /dev/vdb /backup',
             "printf 'note device PC17\\npin site Bonn\\ntask audit Inspect\\ndone audit\\nquit\\n' | kern8-home cold",
             "printf 'Site PC17 is Bonn.\\n' > /tmp/guide.txt && kern8-vault ingest cold /tmp/guide.txt guide",
+            "printf 'rename-source guide manual\\ndocuments 0\\nquit\\n' | kern8-home cold",
             'kern8-vault export cold /backup/work.k8',
             '! kern8-vault export cold /backup/work.k8',
             'sync && umount /backup && umount /models'], 'off')
         hashes = [m.group(1) for line in export_log
                   if (m := re.fullmatch(r'([0-9a-f]{64})  /backup/work\.k8', line))]
-        if len(hashes) != 1 or media_digest(backup) == backup_before:
+        if (len(hashes) != 1 or media_digest(backup) == backup_before or
+                'DOCUMENT [manual] lines=1 first=1 last=1' not in export_log):
             raise AssertionError('Cold Home export not confirmed')
         # Separate trusted receipt: read the actual file from the powered-off
         # disk outside either guest, then verify the reported digest.
@@ -297,7 +299,7 @@ def check_cold_home(direct, boot, fixture):
             f"printf 'list\\nstatus\\nraw Once upon a time\\nquit\\n' | kern8-home --q4 cold /models/tiny.gguf {model_sha}",
             'umount /backup && umount /models'], 'on')
         expected = {'K8_COLD_EMPTY_RAM',
-                    'N device PC17 | P site Bonn | D audit Inspect | R guide_1 Site PC17 is Bonn.'}
+                    'N device PC17 | P site Bonn | D audit Inspect | R manual_1 Site PC17 is Bonn.'}
         if (not expected <= set(restore_log) or
                 not any(line.startswith('HOME used=4/128 model=loaded ') for line in restore_log) or
                 not any(line.startswith('USAGE prompt=5 reused=0 generated=8 ') for line in restore_log) or
@@ -340,6 +342,7 @@ def check_cold_home(direct, boot, fixture):
             '(cd /store/workspaces && ! kern8-store detach desk_7)',
             "printf 'note device PC17\\npin site Bonn\\ntask todo Verify\\nsnapshot\\ndone todo\\nquit\\n' | kern8-home --store desk_7 desk",
             "printf 'Site PC17 is Bonn.\\n' > /tmp/guide.txt && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
+            "printf 'rename-source guide manual\\ndocuments 0\\nquit\\n' | kern8-home --store desk_7 desk",
             '! kern8-vault --store desk_7 export desk /store/workspaces/bad.k8',
             'kern8-vault --store desk_7 export desk /tmp/ok.k8',
             "printf 'note device RAM_ONLY\\nquit\\n' | kern8-home desk",
@@ -347,6 +350,7 @@ def check_cold_home(direct, boot, fixture):
             '! kern8-home --store desk_7 desk </dev/null'], 'off', store)
         if (media_digest(store) == clean or 'Home store detached: desk_7' not in saved or
                 'Imported 1 source lines' not in saved or
+                'DOCUMENT [manual] lines=1 first=1 last=1' not in saved or
                 not any(line.startswith('/dev/vdb /store ext4 ') and
                         {'rw','nodev','nosuid','noexec'} <= set(line.split()[3].split(','))
                         for line in saved)):
@@ -364,7 +368,7 @@ def check_cold_home(direct, boot, fixture):
             f'! kern8-home --store desk_7 --q4 desk /models/tiny.gguf {"0"*64} </dev/null',
             f"printf 'list\\nstatus\\nraw Once upon a time\\nrestore\\ntasks\\nquit\\n' | kern8-home --store desk_7 --q4 desk /models/tiny.gguf {model_sha}",
             'test ! -e /run/home/desk && kern8-store detach desk_7 && umount /models'], 'off', store)
-        if (not {'N device PC17 | P site Bonn | D todo Verify | R guide_1 Site PC17 is Bonn.',
+        if (not {'N device PC17 | P site Bonn | D todo Verify | R manual_1 Site PC17 is Bonn.',
                  'T todo Verify', 'Model SHA256 mismatch', 'Home store detached: desk_7',
                  'D check First', 'T check First'} <= set(reopened)
                 or not any(line.startswith('HOME used=4/128 model=loaded ') and ' kv=3 ' in line for line in reopened)
