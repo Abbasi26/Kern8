@@ -55,11 +55,12 @@ with tempfile.TemporaryDirectory() as name:
     assert all(SECRET not in p.read_text(encoding="utf-8") for p in out.rglob("*") if p.is_file())
 
 # Refusals: wildcard bind, unsafe paths, half-managed mode, unconfirmed apply.
-assert "wildcard" in run("--host", "0.0.0.0", ok=False)
+repo = ("--repo", "/opt/kern8")  # the checkout default is a Windows path on Windows runners
+assert "wildcard" in run(*repo, "--host", "0.0.0.0", ok=False)
 assert "absolute path" in run("--repo", "/opt/kern 8", ok=False)
 assert "absolute path" in run("--repo", "/opt/%h", ok=False)
-assert "belong together" in run("--server", "/opt/llama-server", ok=False)
-assert "100.64.0.0/10" in run("--tailnet-ip", "192.168.0.10", ok=False)
-assert "--yes" in run("--apply", ok=False)
-assert "either --apply or --out" in run("--apply", "--yes", "--out", "x", ok=False)
+assert "belong together" in run(*repo, "--server", "/opt/llama-server", ok=False)
+assert "100.64.0.0/10" in run(*repo, "--tailnet-ip", "192.168.0.10", ok=False)
+assert "--yes" in run(*repo, "--apply", ok=False)
+assert "either --apply or --out" in run(*repo, "--apply", "--yes", "--out", "x", ok=False)
 print("node provisioning render, staging and refusal checks OK")
