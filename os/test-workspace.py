@@ -153,3 +153,34 @@ with tempfile.TemporaryDirectory() as tmp:
     out = home("work", stdin=b"restore\nget draft\nget todo\nget existing\n")
     assert "N draft Local fact" in out and "D todo Follow up" in out and "P existing Old pin" in out
 print("Operator organization preserves contents, type, provenance, snapshot and transfer OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    old, new, bad = (root/name for name in ("old.txt", "new.txt", "bad.txt"))
+    old.write_text("Old one\n\nOld three\n")
+    new.write_text("\nNew two\n")
+    bad.write_text("Valid first\n" + "x"*513 + "\n")
+    home("work", "ingest", old, "guide")
+    home("work", "ingest", old, "guide_1")
+    home("work", stdin=b"note guide_4 Personal note\nsnapshot\n")
+    state = root/"work/state"
+    previous = state.read_bytes()
+    home("work", "ingest", new, "guide", status=2)
+    home("work", "replace-source", new, "missing", status=2)
+    home("work", "replace-source", bad, "guide", status=2)
+    new.write_text("New one\n\n\nCollision\n")
+    home("work", "replace-source", new, "guide", status=2)
+    new.write_text("\n\n")
+    home("work", "replace-source", new, "guide", status=2)
+    assert state.read_bytes()==previous
+    new.write_text("\nNew two\n")
+    out = home("work", "replace-source", new, "guide")
+    assert "Replaced 2 source lines with 1" in out
+    out = home("work", stdin=b"browse all 0\nbased guide_2 Where?\nbased guide_1 Where?\n")
+    assert "R guide_2 New two" in out and "SOURCE [guide_2] New two" in out
+    assert "R guide_1_1 Old one" in out and "R guide_1_3 Old three" in out
+    assert "N guide_4 Personal note" in out and "ERR missing source" in out
+    assert "R guide_1 Old one" not in out and "R guide_3 Old three" not in out
+    home("work", stdin=b"restore\n")
+    assert state.read_bytes()==previous
+print("Atomic source document refresh without mixing groups OK")

@@ -118,6 +118,15 @@ printf '%s\n' "$page" | grep -qx 'R guide_3 Location Bonn'
 printf '%s\n' "$page" | grep -qx 'PAGE offset=0 shown=1 total=1 next=end'
 printf '%s\n' "$page" | grep -qx 'PAGE offset=1 shown=0 total=1 next=end'
 echo 'KERN8 HOME BROWSE PASS'
+printf '\nLocation Berlin\n' > /tmp/updated.txt
+if kern8-vault ingest docs /tmp/updated.txt guide; then exit 1; fi
+kern8-vault replace-source docs /tmp/updated.txt guide
+printf 'browse sources 0\nbased guide_3 Where?\nquit\n' | kern8-home docs > /tmp/refreshed
+cat /tmp/refreshed
+grep -qx 'R guide_2 Location Berlin' /tmp/refreshed
+grep -qx 'PAGE offset=0 shown=1 total=1 next=end' /tmp/refreshed
+grep -qx 'ERR missing source' /tmp/refreshed
+echo 'KERN8 HOME REFRESH PASS'
 printf 'Bonn\nAda\n' > /tmp/short.txt
 kern8-vault ingest multi /tmp/short.txt s
 multi=$(printf 'based s_1,s_2 Where?\nbased s_1,s_1 Where?\nquit\n' |
