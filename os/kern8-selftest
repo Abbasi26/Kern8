@@ -110,4 +110,15 @@ printf '%s\n' "$page" | grep -qx 'R guide_3 Location Bonn'
 printf '%s\n' "$page" | grep -qx 'PAGE offset=0 shown=1 total=1 next=end'
 printf '%s\n' "$page" | grep -qx 'PAGE offset=1 shown=0 total=1 next=end'
 echo 'KERN8 HOME BROWSE PASS'
+printf 'Bonn\nAda\n' > /tmp/short.txt
+kern8-vault ingest multi /tmp/short.txt s
+multi=$(printf 'based s_1,s_2 Where?\nbased s_1,s_1 Where?\nquit\n' |
+        kern8-home --q4 multi /fixture/tiny.gguf "$expected")
+printf '%s\n' "$multi"
+printf '%s\n' "$multi" | grep -qx 'SOURCE [s_1] Bonn' -F
+printf '%s\n' "$multi" | grep -qx 'SOURCE [s_2] Ada' -F
+printf '%s\n' "$multi" | grep -qx 'UNKNOWN'
+printf '%s\n' "$multi" | grep -qx 'ERR duplicate source'
+printf '%s\n' "$multi" | grep -q '^USAGE prompt='
+echo 'KERN8 HOME MULTI SOURCE PASS'
 echo 'KERN8 HOME Q4 DOCUMENT PASS'
