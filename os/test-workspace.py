@@ -108,3 +108,23 @@ with tempfile.TemporaryDirectory() as tmp:
     out = home("work", stdin=b"browse source 0\nbrowse all -1\nbrowse all 129\nbrowse all 999999999999999999999\nbrowse all 0x\nbrowse all\n")
     assert out.count("ERR browse")==6 and state.read_bytes()==original
 print("Bounded source and task paging OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"sources.txt"
+    doc.write_text("Site PC17 is Bonn.\nDevice owner is Ada.\nNot selected.\n", encoding="utf-8")
+    home("work", "ingest", doc, "guide")
+    home("work", stdin=b"note n Private note\n")
+    state = root/"work/state"
+    original = state.read_bytes()
+    out = home("work", stdin=b"based guide_2,guide_1 Where?\n")
+    assert "SOURCE [guide_2] Device owner is Ada.\nSOURCE [guide_1] Site PC17 is Bonn.\nERR no model" in out
+    assert "Not selected" not in out and "Private note" not in out
+    out = home("work", stdin=b"based guide_1,guide_2,guide_3 Where?\n")
+    assert "SOURCE [guide_1] Site PC17 is Bonn.\nSOURCE [guide_2] Device owner is Ada.\nSOURCE [guide_3] Not selected.\nERR no model" in out
+    for keys in ("guide_1,guide_1", "guide_1,missing", "guide_1,n", "guide_1,",
+                 ",guide_1", "guide_1,,guide_2", "guide_1,guide_2,guide_3,n"):
+        out = home("work", stdin=f"based {keys} Where?\n".encode())
+        assert "ERR " in out and "SOURCE [" not in out, out
+    assert state.read_bytes()==original
+print("Explicit bounded multi-source selection and atomic validation OK")

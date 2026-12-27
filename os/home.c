@@ -271,7 +271,7 @@ static int emit(void *ctx,int32_t id,const char *p,uint32_t n) {
     a->len+=n;
     return a->stop;
 }
-static int infer(const char *prompt,unsigned limit,int single) {
+static int infer(const char *prompt,unsigned limit,int single,int fit) {
     int32_t ids[CTX];
     uint32_t n=0;
     k8n_stats stats={.size=sizeof stats};
@@ -279,6 +279,8 @@ static int infer(const char *prompt,unsigned limit,int single) {
     last[0]=0;
     if (!engine) {puts("ERR no model");return 0;}
     int rc=k8n_tokenize(engine,prompt,0,ids,mem.context,&n);
+    if (!rc && fit && limit>mem.context-n) limit=mem.context-n;
+    if (!rc && !limit) rc=K8N_CONTEXT;
     if (!rc) rc=k8n_generate(engine,ids,n,limit,emit,NULL,&a,&stats);
     if (rc==K8N_CANCELLED && a.stop) rc=0;
     if (rc) {printf("ERR inference %d\n",rc);return 0;}
@@ -347,7 +349,7 @@ static void ask(const char *question,int tools) {
     snprintf(prompt,sizeof prompt,"%sMemory: %s\n%sUser: %s\nAssistant:",rules,pins,previous,question);
     previous[0]=0;
     for (unsigned step=0;step<3;++step) {
-        if (!infer(prompt,96,tools)) return;
+        if (!infer(prompt,96,tools,0)) return;
         if (!tools) break;
         printf("MODEL %s\n",last);
         char expr[LINE];
@@ -374,23 +376,59 @@ static void ask(const char *question,int tools) {
         strcat(previous,"\n");
     }
 }
+/* Explicit operator selection only, bounded to three complete source lines.
+   Validate the entire selection before disclosing any source or invoking inference. */
 static void based(char *args) {
+    enum { SOURCES=3 };
+    const item *selected[SOURCES];
+    unsigned count=0;
     char *q=strchr(args,' ');
-    if (!q || !q[1]) {puts("ERR based KEY QUESTION");return;}
+    if (!q || !q[1] || !q[1+strspn(q+1," ")]) {
+        puts("ERR based KEY[,KEY,KEY] QUESTION");return;
+    }
     *q++=0;
-    int i=lookup(&data,args);
-    if (i<0 || data.entries[i].kind!='R') {puts("ERR missing source");return;}
-    const item *r=&data.entries[i];
-    char prompt[LINE+VALUE+256];
-    snprintf(prompt,sizeof prompt,
-        "Answer from this single quoted source only. If absent say UNKNOWN.\n"
-        "Source [%s]: %s\nQuestion: %s\nAnswer:",r->key,r->text,q);
-    printf("SOURCE [%s] %s\n",r->key,r->text);
-    if (!infer(prompt,96,1)) return;
+    for (char *key=args; key;) {
+        char *next=strchr(key,',');
+        if (next) *next++=0;
+        if (!key_ok(key) || count==SOURCES) {
+            puts("ERR source selection");return;
+        }
+        int i=lookup(&data,key);
+        if (i<0 || data.entries[i].kind!='R') {puts("ERR missing source");return;}
+        const item *r=&data.entries[i];
+        for (unsigned j=0;j<count;++j)
+            if (selected[j]==r) {puts("ERR duplicate source");return;}
+        selected[count++]=r;
+        key=next;
+    }
+    char prompt[LINE+SOURCES*(KEY+VALUE+32)+256];
+    const char *rules=count==1 ?
+        "Answer from this single quoted source only. If absent say UNKNOWN.\n" :
+        "Quote one source or UNKNOWN.\n";
+    size_t used=strlen(rules);
+    memcpy(prompt,rules,used+1);
+    for (unsigned j=0;j<count;++j) {
+        const item *r=selected[j];
+        int n=snprintf(prompt+used,sizeof prompt-used,"Source [%s]: %s\n",r->key,r->text);
+        if (n<0 || (size_t)n>=sizeof prompt-used) {puts("ERR source context");return;}
+        used+=(size_t)n;
+    }
+    int written=snprintf(prompt+used,sizeof prompt-used,"Question: %s\nAnswer:",q);
+    if (written<0 || (size_t)written>=sizeof prompt-used) {puts("ERR source context");return;}
+    for (unsigned j=0;j<count;++j)
+        printf("SOURCE [%s] %s\n",selected[j]->key,selected[j]->text);
+    if (!infer(prompt,96,1,1)) return;
     size_t n=strlen(last);
     if (n && last[n-1]=='.') last[--n]=0;
-    if (n && strstr(r->text,last)) printf("EXTRACT [%s] %s\n",r->key,last);
-    else puts("UNKNOWN");
+    unsigned matches=0;
+    /* UNKNOWN is the explicit abstention, even if a source contains that word. */
+    if (n && strcmp(last,"UNKNOWN"))
+        for (unsigned j=0;j<count;++j)
+            if (strstr(selected[j]->text,last)) {
+                printf("EXTRACT [%s] %s\n",selected[j]->key,last);
+                ++matches;
+            }
+    if (!matches) puts("UNKNOWN");
 }
 static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
@@ -398,7 +436,7 @@ static void help(void) {
          "get KEY | find TEXT | list | tasks | update KEY TEXT | delete KEY | snapshot | restore\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
-         "based KEY QUESTION | accept | reject | help | quit");
+         "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");
 }
 static int command(char *s) {
     char *arg=strchr(s,' ');
@@ -429,7 +467,7 @@ static int command(char *s) {
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
     else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"based")) based(arg);
-    else if (!strcmp(s,"raw") && *arg) infer(arg,8,0);
+    else if (!strcmp(s,"raw") && *arg) infer(arg,8,0,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
     else if (edit(s,arg)) {
         puts("OK saved");

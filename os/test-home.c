@@ -3,10 +3,15 @@
 #include "home.c"
 #include <assert.h>
 
-static int turn, resets;
+static int turn, resets, source_test;
 static const char *replies[]={"GET owner","NOTE answer 391","TASK unsafe x","/bin/sh"};
 int k8n_tokenize(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap,uint32_t *n) {
     (void)e;(void)chat;(void)ids;(void)cap;
+    if (source_test) {
+        assert(strstr(s,"Source [doc1]: Bonn\nSource [doc2]: Ada Bonn UNKNOWN\nQuestion: Where?"));
+        assert(!strstr(s,"private source"));
+        *n=source_test==4?128:16;return 0;
+    }
     if (turn==1) assert(strstr(s,"Tool data: P owner Test"));
     assert(strstr(s,"P owner Test"));
     *n=1;
@@ -15,7 +20,7 @@ int k8n_tokenize(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap,
 int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
                  k8n_emit emit_fn,k8n_poll poll,void *user,k8n_stats *stats) {
     (void)e;(void)ids;(void)n;(void)limit;(void)poll;
-    const char *s=replies[turn++];
+    const char *s=source_test==1?"Bonn":source_test==2?"private source":source_test==3?"UNKNOWN":replies[turn++];
     stats->eos=1;
     return emit_fn(user,0,s,(uint32_t)strlen(s));
 }
@@ -92,6 +97,35 @@ int main(void) {
     assert(!calc("-9223372036854775808 / -1",out));
     assert(!calc("1 / 0",out) && !calc("1+2x",out));
     assert(!printable("\033[31m") && !printable("\300\200") && printable("Grüße"));
+    assert(insert(&data,'R',"doc1","Bonn") && insert(&data,'R',"doc2","Ada Bonn UNKNOWN"));
+    assert(insert(&data,'R',"doc3","private source"));
+    mem.context=128;
+    FILE *capture=tmpfile();
+    assert(capture && !fflush(stdout));
+    int stdout_fd=dup(STDOUT_FILENO);
+    assert(stdout_fd>=0 && dup2(fileno(capture),STDOUT_FILENO)>=0);
+    source_test=1;
+    run("based doc1,doc2 Where?");
+    assert(!*pending && !strcmp(last,"Bonn"));
+    source_test=2;
+    run("based doc1,doc2 Where?");
+    assert(!*pending && !strcmp(last,"private source"));
+    source_test=3;
+    run("based doc1,doc2 Where?");
+    assert(!*pending && !strcmp(last,"UNKNOWN"));
+    source_test=4;
+    run("based doc1,doc2 Where?");
+    assert(!fflush(stdout) && dup2(stdout_fd,STDOUT_FILENO)>=0 && !close(stdout_fd));
+    rewind(capture);
+    char captured[OUT]={0}, *part;
+    size_t read=fread(captured,1,sizeof captured-1,capture);
+    assert(read && feof(capture) && !fclose(capture));
+    assert(strstr(captured,"EXTRACT [doc1] Bonn\nEXTRACT [doc2] Bonn\n"));
+    part=strstr(captured,"EXTRACT [doc2] Bonn\n");
+    assert(part && !strstr(part+strlen("EXTRACT [doc2] Bonn\n"),"EXTRACT"));
+    part=strstr(part,"\nUNKNOWN\n");
+    assert(part && strstr(part+strlen("\nUNKNOWN\n"),"\nUNKNOWN\n"));
+    assert(!strstr(captured,"private source") && strstr(captured,"ERR inference 3\n"));
     assert(!unlink("snapshot") && !unlink("state") && !chdir("/") && !rmdir(dir));
     puts("Agent read, propose, accept, reject, isolation and restore OK");
 }
