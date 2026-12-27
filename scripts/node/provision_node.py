@@ -324,7 +324,11 @@ def confirm(a):
         return
     if not sys.stdin.isatty():
         raise Refused("--apply needs --yes or an interactive confirmation")
-    if input("Type APPLY to install the Kern8 node profile on this host: ").strip() != "APPLY":
+    try:
+        answer = input("Type APPLY to install the Kern8 node profile on this host: ")
+    except EOFError:
+        raise Refused("--apply needs --yes or an interactive confirmation") from None
+    if answer.strip() != "APPLY":
         raise Refused("not confirmed")
 
 
