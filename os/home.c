@@ -115,7 +115,16 @@ static int save(const char *name,const book *b) {
 }
 #ifndef HOME_TEST
 /* Only an operator may ingest a file. Parse all records before publishing. */
-static int ingest(const char *path,const char *prefix) {
+/* A document group is exactly PREFIX_<canonical source line number>.
+   Do not match notebooks, nested prefixes or unrelated lookalike keys. */
+static int document_row(const item *r,const char *prefix) {
+    size_t n=strlen(prefix);
+    if (r->kind!='R' || strncmp(r->key,prefix,n) || r->key[n]!='_') return 0;
+    const char *row=r->key+n+1;
+    if (*row<'1' || *row>'9' || row[strspn(row,"0123456789")]) return 0;
+    return strlen(row)<5 || (strlen(row)==5 && strcmp(row,"65536")<=0);
+}
+static int ingest(const char *path,const char *prefix,int replace) {
     if (*path!='/' || !key_ok(prefix) || strlen(prefix)>24) return 2;
     int fd=open(path,O_NOFOLLOW|O_NONBLOCK|O_RDONLY);
     if (fd<0) return 2;
@@ -125,7 +134,16 @@ static int ingest(const char *path,const char *prefix) {
     }
     FILE *f=fdopen(fd,"r");
     if (!f) {close(fd);return 2;}
-    book next=data;
+    book next={0};
+    unsigned removed=0;
+    for (unsigned i=0;i<data.count;++i) {
+        if (document_row(&data.entries[i],prefix)) ++removed;
+        else next.entries[next.count++]=data.entries[i];
+    }
+    if ((!replace && removed) || (replace && !removed)) {
+        fclose(f); return 2;
+    }
+    unsigned retained=next.count;
     char key[KEY+1],buf[VALUE+2];
     unsigned row=0;
     int rc;
@@ -136,8 +154,9 @@ static int ingest(const char *path,const char *prefix) {
         if (!insert(&next,'R',key,buf)) {rc=-1;break;}
     }
     fclose(f);
-    if (rc || next.count==data.count || !save("state",&next)) return 2;
-    printf("Imported %u source lines\n",next.count-data.count);
+    if (rc || next.count==retained || !save("state",&next)) return 2;
+    if (replace) printf("Replaced %u source lines with %u\n",removed,next.count-retained);
+    else printf("Imported %u source lines\n",next.count-retained);
     return 0;
 }
 #endif
@@ -487,14 +506,14 @@ static int command(char *s) {
 }
 #ifndef HOME_TEST
 int main(int argc,char **argv) {
-    if ((argc!=2 && argc!=4 && !(argc==5 && !strcmp(argv[2],"ingest"))) || !key_ok(argv[1])) return 2;
+    if ((argc!=2 && argc!=4 && !(argc==5 && (!strcmp(argv[2],"ingest") || !strcmp(argv[2],"replace-source")))) || !key_ok(argv[1])) return 2;
     umask(077);
     if ((mkdir(argv[1],0700) && errno!=EEXIST)) return 2;
     int dir=open(argv[1],O_DIRECTORY|O_NOFOLLOW|O_RDONLY);
     if (dir<0 || flock(dir,LOCK_EX|LOCK_NB) || fchdir(dir) || !load_book("state",&data,1)) {
         fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
     }
-    if (argc==5) return ingest(argv[3],argv[4]);
+    if (argc==5) return ingest(argv[3],argv[4],!strcmp(argv[2],"replace-source"));
     if (argc==4 && !strcmp(argv[2],"export")) {
         if (argv[3][0]!='/' || !data.count) return 2;
         int fd=open(argv[3],O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
