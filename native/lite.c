@@ -184,7 +184,10 @@ void engine_stop(k8n_engine *e) {
 int engine_rewind(k8n_engine *e,unsigned pos) {
     lite *m=e->state;
     if (e->info.kv==K8N_Q4) {
-        if (pos<=SINK) m->high_water=pos;
+        if (pos<=SINK) {
+            m->high_water=pos;
+            m->prompt_rows=0;
+        }
         else if (m->high_water>HOT && m->high_water>pos+K8N_LOOKAHEAD)
             return K8N_BACKEND; /* Core replays if a required exact row was evicted. */
     }
@@ -226,6 +229,52 @@ static void rotate(lite *m,const float *angles,float *q,float *k) {
 static size_t slot(lite *m,unsigned t) {
     unsigned index=t<SINK ? t : SINK+(t-SINK)%RING;
     return (size_t)index*m->kv_dim*4;
+}
+/* The first decode step consumes the final prompt token at 'pos'. Save only
+   exact rows the ring may evict during this decode. The tail of each layer's
+   archive above pos+limit cannot be written even by speculative batches.
+   Reuse that space, never allocating a second cache or restoring a lossy row. */
+static unsigned prompt_first(unsigned pos) {
+    return pos>SINK+RECENT ? pos-RECENT : SINK;
+}
+static void copy_prompt(lite *m,int restore) {
+    size_t bytes=(size_t)m->kv_dim*sizeof(float);
+    unsigned first=prompt_first(m->prompt_boundary);
+    for (unsigned l=0;l<m->depth;++l) {
+        size_t base=l*m->layer_bytes;
+        for (unsigned i=0;i<m->prompt_rows;++i) {
+            size_t hot=base+slot(m,first+i);
+            size_t tail=base+m->layer_bytes-(i+1)*bytes;
+            size_t src=restore?tail:hot,dst=restore?hot:tail;
+            memcpy(m->keys+dst,m->keys+src,bytes);
+            memcpy(m->values+dst,m->values+src,bytes);
+        }
+    }
+}
+void engine_save_prompt(k8n_engine *e,unsigned pos,unsigned limit) {
+    if (e->info.kv!=K8N_Q4) return;
+    lite *m=e->state;
+    m->prompt_rows=0;
+    if (pos<=SINK || pos+limit<=HOT) return;
+    unsigned first=prompt_first(pos);
+    unsigned end=pos+limit-RING;
+    if (end>pos) end=pos;
+    if (end<=first) return;
+    size_t spare=(e->info.context-pos-limit)*m->row;
+    if ((size_t)(end-first)*m->kv_dim*sizeof(float)>spare) return;
+    m->prompt_boundary=pos;
+    m->prompt_rows=end-first;
+    copy_prompt(m,0);
+}
+unsigned engine_restore_prompt(k8n_engine *e,unsigned matched) {
+    lite *m=e->state;
+    if (e->info.kv!=K8N_Q4 || !m->prompt_rows || matched<m->prompt_boundary) return 0;
+    copy_prompt(m,1);
+    m->prompt_rows=0;
+    /* Earlier positions may require other exact rows we no longer have.
+       Keep the rewind floor at this boundary until the ring moves forward. */
+    m->high_water=m->prompt_boundary+K8N_LOOKAHEAD;
+    return m->prompt_boundary;
 }
 static void attention(lite *m,unsigned fmt,size_t base,unsigned pos,
                       const float *q,float *k,float *v,float *out) {

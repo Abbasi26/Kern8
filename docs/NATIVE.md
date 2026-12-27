@@ -142,7 +142,9 @@ Mit CUDA 12.8 unter Linux `make k8lite-cuda CUDA_ARCH=sm_75` bauen und z. B. `./
 
 Lite meldet die tatsächlich aktive Variante in `kv_policy`.
 
-- **q4-window** ist die Lite-Einstellung für `--kv q4`. Die ersten acht und die jüngsten 32 Positionen bleiben in F32. Ab Position 41 wandert pro Schritt eine ältere Zeile ins Archiv. Je 16 Werte belegen dort acht Datenbytes und zwei F16-Werte für Minimum und Schrittweite. Acht zusätzliche Zeilen erlauben das Zurücknehmen von Entwürfen. Ist ein benötigter Präfix aus dem Ring gefallen, berechnet der Decoder die Eingabe erneut.
+- **q4-window** ist die Lite-Einstellung für `--kv q4`. Die ersten acht und die jüngsten 32 Positionen bleiben in F32. Ab Position 41 wandert pro Schritt eine ältere Zeile ins Archiv. Je 16 Werte belegen dort acht Datenbytes und zwei F16-Werte für Minimum und Schrittweite. Acht zusätzliche Zeilen erlauben das Zurücknehmen von Entwürfen.
+
+  Vor der Ausgabe sichert Lite genau die F32-Zeilen, die bis zum Ausgabelimit aus dem Ring fallen könnten. Dazu nutzt es nur den unbenutzten Teil des bereits reservierten KV-Archivs. Passt die Sicherung hinein, kann die nächste Anfrage bei identischem Präfix bis zum vorletzten Prompttoken auf dem vorhandenen Stand aufsetzen. Das letzte Prompttoken wird erneut ausgewertet. Für eine Verlängerung wird der verbleibende Text neu berechnet. Bei knappem Kontext, einem früheren Abzweig oder nach einem Reset bleibt die vollständige Neuberechnung möglich. Der Speicherplan reserviert dafür keinen zusätzlichen KV-Puffer.
 - **q4-raw** ist über `--kv q4-raw` verfügbar. Dieser frühere Modus komprimiert jede Zeile sofort mit einer symmetrischen Skala pro 32 Werten. Die automatische Auswahl verwendet ihn wegen der größeren Abweichung nicht.
 - Ohne Speichergrenze bleibt full voreingestellt. Bei knappen Budgets prüft die automatische Auswahl full, Q8 und dann den gesamten hybriden Q4-Cache einschließlich Reserve. Passt keine Variante, bricht der Start mit Code 6 ab. Bis einschließlich 518 reservierte Positionen ist Q8 kleiner als der hybride Modus. Ab 519 Positionen spart Q4 gegenüber Q8 Speicher. Die Auswahl richtet sich nach der reservierten Kapazität.
 
