@@ -87,6 +87,8 @@ Für sensible Texte besser die Oberfläche oder die Standardeingabe mit `python 
 | Weboberfläche | Aufträge einreichen, Tokenbudget und Frist setzen, Zwischenstände lesen, abbrechen und Slotbelegung beobachten |
 | HTTP | [Asynchrone Aufträge und Chat-Completions mit SSE](docs/LIVE.md) |
 | Agenten | [MCP über stdio, verzweigte Dialoge und quellengeprüfte Zeilenauswahl](docs/AGENTS-LIVE.md) |
+| Parallele Agenten | [Capability-Briefing, Session-Isolation und dauerhafte Roh-Historie](docs/AGENT-HOST.md) |
+| Dedizierter Knoten | [Headless-Linux-Rechner mit systemd, Watchdog und optional nur im Tailnet](docs/NODE.md) |
 | C17 | [Native ABI](include/k8_live.h) und [ausführbares Beispiel](tests/test_live.c) |
 | Bestehender Stapelmodus | [k8local, k8probe, k8demo und Messskript](BATCH.md) |
 | Speicherplanung | [Kaltstartrechner](PLANER.md) und [Simulation im Browser](Kern8-Labor.html) |

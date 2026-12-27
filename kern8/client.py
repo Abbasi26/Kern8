@@ -2,6 +2,7 @@
 from http.client import HTTPConnection
 import json
 import time
+from urllib.parse import quote
 
 
 def encode(data):
@@ -9,10 +10,35 @@ def encode(data):
 
 
 class Client:
-    def __init__(self, token, port=8787, timeout=600):
+    def __init__(self, token, port=8787, timeout=600, *, session=None, agent=None, workspace=None,
+                 host="127.0.0.1"):
         self.headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
         self.port = port
+        self.host = host
         self.timeout = timeout
+        self.scope(session, agent, workspace)
+
+    def scope(self, session=None, agent=None, workspace=None):
+        """Bind later requests to a session. None removes the header."""
+        for header, value in (("X-Kern8-Session", session), ("X-Kern8-Agent", agent),
+                              ("X-Kern8-Workspace", workspace)):
+            if value:
+                self.headers[header] = quote(value, safe="/:._-@+= ")
+            else:
+                self.headers.pop(header, None)
+        return self
+
+    def text(self, path, accept="text/markdown"):
+        conn = HTTPConnection(self.host, self.port, timeout=self.timeout)
+        try:
+            conn.request("GET", "/v1/" + path, None, dict(self.headers, Accept=accept))
+            resp = conn.getresponse()
+            raw = resp.read()
+            if resp.status >= 400:
+                raise RuntimeError(json.loads(raw)["error"]["message"])
+            return raw.decode("utf-8")
+        finally:
+            conn.close()
 
     def request(self, method, path, body=None, *, deadline=None):
         timeout = self.timeout
@@ -20,7 +46,7 @@ class Client:
             timeout = min(timeout, deadline - time.monotonic())
             if timeout <= 0:
                 raise TimeoutError("deadline expired")
-        conn = HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+        conn = HTTPConnection(self.host, self.port, timeout=timeout)
         try:
             conn.request(method, "/v1/" + path, encode(body) if body is not None else None,
                          self.headers)
@@ -33,7 +59,7 @@ class Client:
             conn.close()
 
     def ask(self, messages, **options):
-        conn = HTTPConnection("127.0.0.1", self.port, timeout=self.timeout)
+        conn = HTTPConnection(self.host, self.port, timeout=self.timeout)
         body = dict(messages=messages, stream=True, model="kern8", **options)
         try:
             conn.request("POST", "/v1/chat/completions", encode(body), self.headers)

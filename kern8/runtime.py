@@ -1,4 +1,4 @@
-"""One private trust domain. No prompts, completions or keys on disk."""
+"""One private trust domain. No prompts, completions or keys on disk unless --history-db opts in."""
 from collections import Counter, deque
 from dataclasses import dataclass, field
 import math
@@ -6,17 +6,14 @@ import secrets
 import threading
 import time
 
+from .errors import Invalid
 from .native import BackendError, Profile
+from .history import job_turns, reply_turn
+from .sessions import Registry
 
 
 def clock():
     return time.monotonic_ns() // 1_000_000
-
-
-class Invalid(Exception):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.status = status
 
 
 def integer(value, low, high, name):
@@ -69,6 +66,9 @@ class Job:
     ended: int = 0
     error: str = ""
     meta: dict = field(default_factory=dict)
+    session: str = ""
+    agent: str = ""
+    workspace: str = ""
 
     def view(self, content=True):
         result = dict(id=self.id, state=self.state, elapsed_ms=(self.ended or clock()) - self.created,
@@ -81,6 +81,8 @@ class Job:
             result["ttft_ms"] = self.first - self.created
         if self.error:
             result["error"] = self.error
+        if self.session:
+            result["session_id"] = self.session
         if content:
             result["content"] = "".join(self.parts)
         return result
@@ -96,7 +98,8 @@ class Slot:
 
 class Runtime:
     def __init__(self, backend, capacity=32, workers=1, policy="robust", max_wait=30000,
-                 retention=300, rates=(250, 20, 50, 80), monitor=None):
+                 retention=300, rates=(250, 20, 50, 80), monitor=None, *, history=None,
+                 sessions=None):
         if not 1 <= workers <= min(8, backend.props.slots) or not 1 <= capacity <= 64:
             raise Invalid("invalid_capacity_or_slot_count")
         self.backend, self.capacity = backend, capacity
@@ -104,6 +107,8 @@ class Runtime:
         self.cv = threading.Condition()
         self.stopping = False
         self.monitor = monitor
+        self.history = history
+        self.sessions = sessions if sessions is not None else Registry()
         self.stop_event = threading.Event()
         self.jobs = {}
         self.finished = deque()
@@ -137,9 +142,16 @@ class Runtime:
                                  clock() - self.finished[0].ended >= self.retention * 1000):
             self.jobs.pop(self.finished.popleft().id, None)
 
-    def submit(self, data, created=None):
+    def submit(self, data, created=None, session=None, agent="", workspace=""):
         if not isinstance(data, dict):
             raise Invalid("object_required")
+        data = dict(data)
+        body_session = data.pop("session_id", None)
+        if body_session is not None and session is not None and body_session != session:
+            raise Invalid("session_mismatch")
+        session = session if session is not None else body_session
+        agent = data.pop("agent", None) or agent
+        workspace = data.pop("workspace", None) or workspace
         allowed = {"prompt", "messages", "weight", "due_ms", "max_tokens", "temperature", "seed"}
         if set(data) - allowed or ("prompt" in data and "messages" in data):
             raise Invalid("unsupported_fields")
@@ -157,10 +169,51 @@ class Runtime:
             if sum(not j.ended for j in self.jobs.values()) >= self.capacity:
                 self.stats["rejected"] += 1
                 raise Invalid("queue_full", 429)
+            if session is not None:
+                item = self.sessions.ensure(session, agent, workspace)
+                job.session = item.id
+                job.agent = item.agent or self.sessions.check_agent(agent)
+                job.workspace = item.workspace or self.sessions.check_workspace(workspace)
+            else:
+                job.agent = self.sessions.check_agent(agent)
+                job.workspace = self.sessions.check_workspace(workspace)
             self.jobs[job.id] = job
             self.stats["submitted"] += 1
+            if self.history is not None:
+                self.history.record(job_turns(job, job.session, job.agent, job.workspace))
             self.cv.notify_all()
         return job
+
+    def visible(self, job, session=None):
+        """Scoped callers only see their own jobs. Unscoped callers keep full access."""
+        if session is not None and job.session != session:
+            raise Invalid("unknown_or_expired", 404)
+        return job
+
+    def list_jobs(self, session=None):
+        with self.cv:
+            self.prune()
+            items = [j for j in self.jobs.values() if session is None or j.session == session]
+            return [j.view(False) for j in sorted(items, key=lambda j: (j.created, j.id))]
+
+    def session_view(self, item):
+        with self.cv:
+            mine = [j for j in self.jobs.values() if j.session == item.id]
+            view = item.view(len(self.slots))
+            view["jobs"] = dict(Counter(j.state for j in mine))
+            return view
+
+    def close_session(self, sid):
+        with self.cv:
+            item = self.sessions.close(sid)
+            cancelled = 0
+            for job in list(self.jobs.values()):
+                if job.session == item.id and not job.ended:
+                    self.cancel(job)
+                    cancelled += 1
+            view = item.view(len(self.slots))
+            view.update(closed=True, cancelled=cancelled)
+            return view
 
     def get(self, key):
         with self.cv:
@@ -173,6 +226,8 @@ class Runtime:
         if job.ended:
             return
         job.state, job.error, job.ended = state, error, clock()
+        if self.history is not None:
+            self.history.record([reply_turn(job, job.session, job.agent, job.workspace)])
         job.messages, job.tokens = (), None
         self.stats[state] += 1
         if state == "done":
@@ -282,7 +337,9 @@ class Runtime:
             return dict(gpu=self.monitor.view() if self.monitor else None, policy=self.policy, capacity=self.capacity, context=self.backend.props.context,
                         states=dict(Counter(j.state for j in self.jobs.values() if not j.ended)),
                         counters=dict(self.stats), p95_ms=times[math.ceil(.95 * len(times))-1] if times else None,
-                        slots=[dict(slot=s.index, busy=bool(s.active), **s.profile.snapshot()) for s in self.slots])
+                        slots=[dict(slot=s.index, busy=bool(s.active), **s.profile.snapshot()) for s in self.slots],
+                        sessions=self.sessions.info()["active"],
+                        history=self.history is not None)
 
     def close(self):
         with self.cv:
@@ -294,3 +351,5 @@ class Runtime:
         for thread in self.threads:
             thread.join()
         self.backend.close()
+        if self.history is not None:
+            self.history.close()

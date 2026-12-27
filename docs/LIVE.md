@@ -8,7 +8,7 @@ Bei jedem freien Slot entscheidet k8_choose neu. In optimal und robust werden bi
 
 Die Frist beginnt vor dem Lesen des HTTP-Bodys. Sie beeinflusst die Auswahl, beendet aber keine laufende Antwort. Bei einem Slot muss eine neu eintreffende Anfrage auf dessen Freigabe warten. Abbruch beendet die lokale Übertragung. Die tatsächliche Freigabe im Backend kann später erfolgen. Es gibt keine automatische Wiederholung. Bei Fehlern verwirft Kern8 die Präfixannahme für diesen Slot.
 
-Pro Slot beginnen die Schätzungen mit 250 Eingabe- und 20 Ausgabetokens/s, 50 ms Aufschlag sowie 80 Prozent Präfixnutzung. Über --prefill, --decode, --overhead und --reuse überschreibbar. Hinreichend große Zeitmessungen gehen mit 25 Prozent Gewicht in die Raten ein. Bei mindestens 32 gemeinsamen Tokens geht die beobachtete Wiederverwendung mit 50 Prozent Gewicht ein. Fehlende Telemetrie senkt dann die Annahme. Kalibrierung, Verlauf und Tokens verbleiben im Prozessspeicher.
+Pro Slot beginnen die Schätzungen mit 250 Eingabe- und 20 Ausgabetokens/s, 50 ms Aufschlag sowie 80 Prozent Präfixnutzung. Über --prefill, --decode, --overhead und --reuse überschreibbar. Hinreichend große Zeitmessungen gehen mit 25 Prozent Gewicht in die Raten ein. Bei mindestens 32 gemeinsamen Tokens geht die beobachtete Wiederverwendung mit 50 Prozent Gewicht ein. Fehlende Telemetrie senkt dann die Annahme. Kalibrierung, Verlauf und Tokens verbleiben im Prozessspeicher. Nur mit --history-db schreibt Kern8 Anfragen und Antworten in eine lokale SQLite-Datei, siehe [Briefing, Sessions und Historie](AGENT-HOST.md).
 
 ## Gerätespeicher
 
@@ -18,7 +18,7 @@ Optional liest --monitor-gpu 0 ungefähr sekündlich nvidia-smi für den angegeb
 
 ## HTTP
 
-Alle API-Routen erwarten Authorization mit Bearer und KERN8_TOKEN. Nur 127.0.0.1, Standardport 8787. JSON als UTF-8. 512 KiB pro Body, bis 128 Nachrichten mit zusammen 256 KiB Text. Keine Weiterleitung an fremde Hosts. Das statische Frontend ist ohne Token abrufbar und enthält keine Benutzerdaten.
+Alle API-Routen erwarten Authorization mit Bearer und KERN8_TOKEN. Standardmäßig nur 127.0.0.1, Port 8787. serve --host bindet alternativ an genau eine Schnittstellenadresse, etwa die Tailscale-IP. Platzhalter wie 0.0.0.0 sind ausgeschlossen. JSON als UTF-8. 512 KiB pro Body, bis 128 Nachrichten mit zusammen 256 KiB Text. Keine Weiterleitung an fremde Hosts. Das statische Frontend ist ohne Token abrufbar und enthält keine Benutzerdaten.
 
 | Methode und Pfad | Ergebnis |
 |---|---|
@@ -28,6 +28,10 @@ Alle API-Routen erwarten Authorization mit Bearer und KERN8_TOKEN. Nur 127.0.0.1
 | DELETE /v1/jobs/{id} | Abbruch anfordern. Bei bereits beendeten Jobs bleibt das Resultat bis zum Ablauf verfügbar. |
 | GET /v1/models | Lokaler Alias kern8 |
 | POST /v1/chat/completions | Textnachrichten mit role und content. model ist kern8. stream=true nutzt SSE. |
+| GET /v1/jobs | Aufträge ohne Inhalt, mit X-Kern8-Session nur die eigenen |
+| GET /v1/briefing | Capability-Briefing als JSON, mit format=markdown kompakt für Agenten |
+| GET, POST /v1/sessions · GET, DELETE /v1/sessions/{id} | Isolierte Sessions für parallele Agenten |
+| GET /v1/history/... · POST /v1/history/ingest | Dauerhafte Roh-Historie, nur mit --history-db |
 
 ~~~powershell
 $headers = @{ Authorization = "Bearer $env:KERN8_TOKEN" }

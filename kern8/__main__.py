@@ -10,12 +10,17 @@ import signal
 import subprocess
 import sys
 import time
+from urllib.parse import quote, urlencode
 
+from .briefing import markdown as briefing_markdown
 from .client import Client
 from .gpu import Monitor
+from .history import Store, parse_turns, to_jsonl, to_markdown
 from .native import Backend, BackendError, POLICIES
+from .notify import Notifier
 from .runtime import Runtime, Invalid
-from .server import Server
+from .server import Server, bind_address
+from .sessions import Registry
 
 
 def number(low, high):
@@ -81,14 +86,22 @@ def engine(a):
 def serve(a, token):
     if a.port == a.backend:
         raise Invalid("different service and backend ports required")
+    bind_address(a.host)
+    sessions = Registry(a.max_sessions, a.session_ports, a.session_port_block)
     with engine(a) as proc:
         backend = Backend(a.backend, a.timeout * 1000)
+        history = None
         try:
+            if a.history_db:
+                history = Store(a.history_db, fts=not a.no_fts, secrets=(token,))
             rt = Runtime(backend, a.capacity, a.workers, a.policy, a.max_wait, a.retention,
                          (a.prefill, a.decode, a.overhead, a.reuse),
-                         Monitor(a.monitor_gpu, a.reserve) if a.monitor_gpu is not None else None)
+                         Monitor(a.monitor_gpu, a.reserve) if a.monitor_gpu is not None else None,
+                         history=history, sessions=sessions)
         except BaseException:
             backend.close()
+            if history is not None:
+                history.close()
             raise
         http = None
         stopping = False
@@ -98,28 +111,105 @@ def serve(a, token):
             stopping = True
 
         try:
-            http = Server(a.port, rt, token)
+            info = dict(backend_mode="managed llama-server" if proc is not None else "external llama-server",
+                        model=a.model.name if a.model else None)
+            http = Server(a.port, rt, token, a.host, info)
             signal.signal(signal.SIGTERM, stop)
             signal.signal(signal.SIGINT, stop)
-            print(json.dumps(dict(listen=f"http://127.0.0.1:{a.port}/v1", **rt.status())), flush=True)
+            host = f"[{http.info['host']}]" if ":" in http.info["host"] else http.info["host"]
+            print(json.dumps(dict(listen=f"http://{host}:{a.port}/v1", **rt.status())), flush=True)
+            notify = Notifier()
+            notify.ready()
             http.timeout = .25
             while not stopping:
                 if proc is not None and proc.poll() is not None:
                     raise RuntimeError("owned backend exited")
+                notify.tick()
                 http.handle_request()
+            notify.stopping()
         finally:
             rt.close()
             if http:
                 http.server_close()
 
 
+def history_filters(a):
+    pairs = dict(q=getattr(a, "query", None), session_id=getattr(a, "in_session", None),
+                 agent=a.by_agent, workspace=a.in_workspace, role=getattr(a, "role", None), limit=a.limit)
+    return {k: v for k, v in pairs.items() if v not in (None, "")}
+
+
+def read_turns(name):
+    text = sys.stdin.read() if name == "-" else Path(name).read_text(encoding="utf-8-sig")
+    return parse_turns(text)
+
+
+def history_offline(a):
+    secret = os.environ.get("KERN8_TOKEN", "")
+    store = Store(a.db, secrets=(secret,) if secret else ())
+    try:
+        if a.action == "list":
+            result = store.sessions(a.by_agent, a.in_workspace, a.limit)
+        elif a.action == "show":
+            turns = store.turns(a.id)
+            if a.format != "json":
+                print(to_markdown(a.id, turns) if a.format == "markdown" else to_jsonl(turns), end="")
+                return
+            result = dict(session_id=a.id, turns=turns)
+        elif a.action == "search":
+            result = store.search(a.query, a.in_session, a.by_agent, a.in_workspace, a.role, a.limit)
+        else:
+            result = store.append(read_turns(a.file))
+    finally:
+        store.close()
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(prog="kern8")
     parser.add_argument("--port", type=number(1,65535), default=8787)
+    parser.add_argument("--host", default=os.environ.get("KERN8_HOST") or "127.0.0.1",
+                        help="service address (loopback or one interface IP, e.g. the Tailscale IP)")
+    parser.add_argument("--session", default=os.environ.get("KERN8_SESSION") or None,
+                        help="scope requests to a session (X-Kern8-Session)")
+    parser.add_argument("--agent", default=os.environ.get("KERN8_AGENT") or None)
+    parser.add_argument("--workspace", default=os.environ.get("KERN8_WORKSPACE") or None)
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("key", help="generate a token on stdout")
     sub.add_parser("status")
+    sub.add_parser("briefing", help="capability briefing for agents").add_argument("--markdown", action="store_true")
+    sub.add_parser("jobs", help="list jobs (scoped with --session)")
+    se = sub.add_parser("sessions", help="isolated sessions for parallel agents")
+    sa = se.add_subparsers(dest="action")
+    sa.add_parser("list")
+    o = sa.add_parser("open")
+    o.add_argument("id", nargs="?")
+    o.add_argument("--ports", action="store_true", help="reserve a port block from the session pool")
+    sa.add_parser("close").add_argument("id")
+    hi = sub.add_parser("history", help="durable raw session history")
+    hi.add_argument("--db", type=Path, help="read or write a history database directly, without the service")
+    ha = hi.add_subparsers(dest="action", required=True)
+    hl = ha.add_parser("list")
+    hs = ha.add_parser("show")
+    hs.add_argument("id")
+    hs.add_argument("--format", choices=("json", "markdown", "jsonl"), default="json")
+    hq = ha.add_parser("search")
+    hq.add_argument("query", nargs="?", default="")
+    hq.add_argument("--in-session", dest="in_session")
+    hq.add_argument("--role")
+    for p in (hl, hq):
+        p.add_argument("--by-agent", dest="by_agent")
+        p.add_argument("--in-workspace", dest="in_workspace")
+        p.add_argument("--limit", type=number(1,200), default=20)
+    ha.add_parser("ingest").add_argument("file", help="JSON, {turns:[...]} or funes JSONL; - reads stdin")
     s = sub.add_parser("serve")
+    s.add_argument("--host", dest="host", default=argparse.SUPPRESS,
+                   help="bind address: loopback (default) or one interface IP such as the Tailscale IP; never 0.0.0.0")
+    s.add_argument("--history-db", type=Path, help="enable durable raw session history in this SQLite file")
+    s.add_argument("--no-fts", action="store_true", help="use LIKE search instead of SQLite FTS5")
+    s.add_argument("--max-sessions", type=number(1,256), default=32)
+    s.add_argument("--session-ports", type=number(1024,65535), help="first port of the per-session port pool")
+    s.add_argument("--session-port-block", type=number(1,256), default=8)
     s.add_argument("--server", type=Path)
     s.add_argument("--model", type=Path)
     s.add_argument("--backend", type=number(1,65535), default=8080)
@@ -152,14 +242,50 @@ def main():
     if a.cmd == "key":
         print(secrets.token_hex(32))
         return
+    if a.cmd == "history" and a.db:
+        return history_offline(a)
     token = os.environ.get("KERN8_TOKEN", "")
     if not token:
         parser.error("set KERN8_TOKEN first (generate via python -m kern8 key)")
     if a.cmd == "serve":
         return serve(a, token)
-    client = Client(token, a.port)
+    client = Client(token, a.port, session=a.session, agent=a.agent, workspace=a.workspace, host=a.host)
     if a.cmd == "status":
         result = client.request("GET", "status")
+    elif a.cmd == "briefing":
+        result = client.request("GET", "briefing")
+        if a.markdown:
+            print(briefing_markdown(result), end="")
+            return
+    elif a.cmd == "jobs":
+        result = client.request("GET", "jobs")
+    elif a.cmd == "sessions":
+        if a.action == "open":
+            body = dict(ports=a.ports)
+            if a.id:
+                body["session_id"] = a.id
+            client.scope()
+            if a.agent:
+                body["agent"] = a.agent
+            if a.workspace:
+                body["workspace"] = a.workspace
+            result = client.request("POST", "sessions", body)
+        elif a.action == "close":
+            result = client.request("DELETE", "sessions/" + quote(a.id))
+        else:
+            result = client.request("GET", "sessions")
+    elif a.cmd == "history":
+        if a.action == "show" and a.format != "json":
+            print(client.text(f"history/sessions/{quote(a.id)}?format={a.format}"), end="")
+            return
+        if a.action == "show":
+            result = client.request("GET", "history/sessions/" + quote(a.id))
+        elif a.action == "list":
+            result = client.request("GET", "history/sessions?" + urlencode(history_filters(a)))
+        elif a.action == "search":
+            result = client.request("GET", "history/search?" + urlencode(history_filters(a)))
+        else:
+            result = client.request("POST", "history/ingest", dict(turns=read_turns(a.file)))
     elif a.cmd in ("get", "cancel"):
         result = client.request("DELETE" if a.cmd == "cancel" else "GET", "jobs/" + a.job)
     else:

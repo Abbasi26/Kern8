@@ -43,7 +43,8 @@ def request(method, **params):
 assert "error" in request("tools/list")
 assert "result" in request("initialize",protocolVersion="2025-11-25")
 assert adapter.handle(dict(jsonrpc="2.0",method="notifications/initialized")) is None
-assert len(request("tools/list")["result"]["tools"])==4
+names = [t["name"] for t in request("tools/list")["result"]["tools"]]
+assert names[:4]==["kern8_status","kern8_submit","kern8_get","kern8_cancel"], names
 assert "error" in request("tools/call",name="kern8_get",arguments={"id":"../status"})
 assert "error" in request("tools/call",name="shell")
 print("history, checked evidence, branch cancellation and MCP lifecycle OK")

@@ -29,6 +29,8 @@ integration: k8local libkern8.so libk8live.so test_live
 	python3 tests/check.py
 	python3 tests/service.py
 	python3 tests/agents.py
+	python3 tests/sessions.py
+	python3 tests/node.py
 clean:
 	rm -f k8home k8lite-cuda $(CUDA_OBJ) k8native k8lite libk8native.so libk8lite.so test_live libk8live.so test_robust test_plan test_queue k8demo k8 k8probe k8local libkern8.so
 
