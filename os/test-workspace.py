@@ -303,3 +303,31 @@ with tempfile.TemporaryDirectory() as tmp:
     out = home("limit", stdin=b"done-many k0,k1,k2,k3,k4,k5,k6,k7\nbrowse done 0\n")
     assert "PAGE offset=0 shown=8 total=8 next=end" in out
 print("Atomic bounded task batch completion and reopening OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"catalog.txt"
+    doc.write_text("First secret\n\nThird secret\n")
+    for prefix in ("z", "guide_1", "guide", "h", "g", "f", "e", "d", "c", "b"):
+        home("catalog", "ingest", doc, prefix)
+    home("catalog",stdin=b"note guide_99 Private note\n")
+    state=root/"catalog/state"
+    original=state.read_bytes()
+    out=home("catalog",stdin=b"documents 0\ndocuments 8\ndocuments 128\n")
+    assert [line.split()[1] for line in out.splitlines() if line.startswith("DOCUMENT ")]==["[b]", "[c]", "[d]", "[e]", "[f]", "[g]", "[guide]", "[guide_1]", "[h]", "[z]"]
+    assert "DOCUMENT [b] lines=2 first=1 last=3" in out
+    assert "DOCUMENT [guide] lines=2 first=1 last=3" in out
+    assert "DOCUMENT [guide_1] lines=2 first=1 last=3" in out
+    assert "DOCUMENTS offset=0 shown=8 total=10 ungrouped=0 next=8" in out
+    assert "DOCUMENTS offset=8 shown=2 total=10 ungrouped=0 next=end" in out
+    assert "DOCUMENTS offset=128 shown=0 total=10 ungrouped=0 next=end" in out
+    assert "secret" not in out and "Private" not in out and state.read_bytes()==original
+    out=home("catalog",stdin=b"documents\ndocuments -1\ndocuments 129\ndocuments 0x\ndocuments 0 extra\n")
+    assert out.count("ERR documents OFFSET")==5
+    backup=root/"legacy.k8"
+    backup.write_text("K8HOME1\nR legacy Legacy source\nR p_01 Noncanonical\nR p_65537 Overlimit\nR p_65536 Valid\nEND\n")
+    home("legacy", "import", backup)
+    out=home("legacy",stdin=b"documents 0\n")
+    assert "DOCUMENT [p] lines=1 first=65536 last=65536" in out
+    assert "DOCUMENTS offset=0 shown=1 total=1 ungrouped=3 next=end" in out
+print("Bounded document catalog, exact groups, metadata only, legacy counts OK")

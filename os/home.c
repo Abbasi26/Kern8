@@ -330,6 +330,49 @@ static void browse(char *args) {
 invalid:
     puts("ERR browse KIND OFFSET [TEXT]");
 }
+/* Operator-only source catalog, grouping canonical keys exactly as scoped
+   retrieval does. No source text is exposed and no model context is changed. */
+typedef struct { char prefix[25]; unsigned count,first,last; } source_group;
+static int group_order(const void *a,const void *b) {
+    return strcmp(((const source_group *)a)->prefix,((const source_group *)b)->prefix);
+}
+static void documents(const char *arg) {
+    long long skip;
+    const char *end;
+    if (!*arg || arg[strspn(arg,"0123456789")] || !number(arg,&skip,&end) || *end || skip<0 || skip>CAP) {
+        puts("ERR documents OFFSET");return;
+    }
+    source_group groups[CAP]={0};
+    unsigned total=0,ungrouped=0;
+    for (unsigned i=0;i<data.count;++i) {
+        const item *r=&data.entries[i];
+        if (r->kind!='R') continue;
+        const char *sep=strrchr(r->key,'_');
+        if (!sep || sep==r->key || sep-r->key>24) {++ungrouped;continue;}
+        char prefix[25]={0};
+        memcpy(prefix,r->key,(size_t)(sep-r->key));
+        if (!document_row(r,prefix)) {++ungrouped;continue;}
+        unsigned row=(unsigned)strtoul(sep+1,NULL,10);
+        unsigned g=0;
+        while (g<total && strcmp(groups[g].prefix,prefix)) ++g;
+        if (g==total) {
+            strcpy(groups[g].prefix,prefix);
+            groups[g].first=groups[g].last=row;
+            ++total;
+        }
+        ++groups[g].count;
+        if (row<groups[g].first) groups[g].first=row;
+        if (row>groups[g].last) groups[g].last=row;
+    }
+    qsort(groups,total,sizeof groups[0],group_order);
+    unsigned shown=0;
+    for (unsigned i=(unsigned)skip;i<total && shown<8;++i,++shown)
+        printf("DOCUMENT [%s] lines=%u first=%u last=%u\n",groups[i].prefix,groups[i].count,groups[i].first,groups[i].last);
+    printf("DOCUMENTS offset=%lld shown=%u total=%u ungrouped=%u",skip,shown,total,ungrouped);
+    if ((unsigned)skip+shown<total) printf(" next=%u",(unsigned)skip+shown);
+    else printf(" next=end");
+    putchar('\n');
+}
 typedef struct { char s[OUT]; size_t len; int single,stop; } answer;
 static int emit(void *ctx,int32_t id,const char *p,uint32_t n) {
     (void)id;
@@ -634,7 +677,7 @@ static void help(void) {
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
-         "recall TERMS | research TERMS | QUESTION\n"
+         "documents OFFSET | recall TERMS | research TERMS | QUESTION\n"
          "recall-source PREFIX TERMS | research-source PREFIX TERMS | QUESTION\n"
          "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");
 }
@@ -666,6 +709,7 @@ static int command(char *s) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
     else if (!strcmp(s,"browse")) browse(arg);
+    else if (!strcmp(s,"documents")) documents(arg);
     else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"),0);
     else if (!strcmp(s,"recall-source") || !strcmp(s,"research-source")) recall(arg,!strcmp(s,"research-source"),1);
     else if (!strcmp(s,"based")) based(arg);

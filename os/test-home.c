@@ -68,6 +68,7 @@ int main(void) {
     assert(data.entries[0].kind=='P' && !*previous && !*last && resets==before+1);
     assert(!tool("UPDATE owner unauthorized",last) && !*pending);
     assert(!tool("BROWSE all 0",last) && !*pending);
+    assert(!tool("DOCUMENTS 0",last) && !*pending);
     assert(!tool("RENAME owner renamed",last) && !*pending);
     assert(!tool("PROMOTE owner",last) && !*pending);
     assert(!tool("DONE-MANY call,other",last) && !*pending);
@@ -89,6 +90,7 @@ int main(void) {
     strcpy(last,"current");
     before=resets;
     run("get owner");
+    run("documents 0");
     run("snapshot");
     run("done missing");
     run("done-many call,missing");
