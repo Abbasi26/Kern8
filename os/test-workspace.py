@@ -361,3 +361,31 @@ with tempfile.TemporaryDirectory() as tmp:
     home("work", stdin=b"restore\n")
     assert state.read_bytes() == previous
 print("Atomic document prefix rename preserves rows, neighbors, snapshot and transfer OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"sources.txt"
+    doc.write_text("Old one\n\nOld three\n")
+    home("work", "ingest", doc, "guide")
+    home("work", "ingest", doc, "guide_1")
+    home("work", stdin=b"note guide_2 Other note\nsnapshot\n")
+    state = root/"work/state"
+    previous = state.read_bytes()
+    for arg in ("missing", "../bad", "guide extra", "x"*25, ""):
+        assert "ERR" in home("work", stdin=f"remove-source {arg}\n".encode())
+        assert state.read_bytes() == previous
+    out = home("work", stdin=b"remove-source guide\ndocuments 0\nrecall-source guide old\nbrowse all 0\n")
+    assert "OK saved" in out
+    assert "DOCUMENT [guide]" not in out and "DOCUMENT [guide_1] lines=2" in out
+    assert "UNKNOWN" in out and "R guide_1_1 Old one" in out and "N guide_2 Other note" in out
+    assert "R guide_1 Old one" not in out and "R guide_3 Old three" not in out
+    remaining = state.read_bytes()
+    assert "ERR" in home("work", stdin=b"remove-source guide\n")
+    assert state.read_bytes() == remaining
+    backup = root/"remaining.k8"
+    home("work", "export", backup)
+    home("copy", "import", backup)
+    assert (root/"copy/state").read_bytes() == remaining
+    home("work", stdin=b"restore\n")
+    assert state.read_bytes() == previous
+print("Atomic document removal preserves neighbors, snapshot and transfer OK")
