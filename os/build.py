@@ -138,11 +138,11 @@ def main():
     a.out.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='kern8os-') as name:
         root=Path(name)
-        for d in ('bin','dev','proc','sys','run','tmp','models','fixture','ram-model'):
+        for d in ('bin','dev','proc','sys','run','tmp','models','fixture','ram-model','store'):
             (root/d).mkdir(mode=0o755)
         shutil.copyfile(a.busybox,root/'bin/busybox'); (root/'bin/busybox').chmod(0o755)
         for app in APPLETS: (root/'bin'/app).symlink_to('busybox')
-        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest','kern8-stage','kern8-home','kern8-vault'):
+        for name in ('init','kern8-run','kern8-mount','kern8-drivers','kern8-selftest','kern8-stage','kern8-home','kern8-vault','kern8-store','kern8-location'):
             dest = root/name if name=='init' else root/'bin'/name
             shutil.copyfile(HERE/name,dest); dest.chmod(0o755)
         lite_sources=['cli.c','core.c','lite.c','gguf.c','spm.c','math.c','workers.c']

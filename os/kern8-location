@@ -1,0 +1,11 @@
+# Sourced by the Home and Vault launchers. Pin the filesystem with the
+# working directory before checking its identity. Never degrade to RAM.
+if [ "${1:-}" = --store ]; then
+  [ "$#" -ge 3 ] || { echo 'Expected --store ID and arguments' >&2; exit 2; }
+  cd /store/workspaces
+  /bin/kern8-store check "$2"
+  shift 2
+else
+  mkdir -p /run/home
+  cd /run/home
+fi

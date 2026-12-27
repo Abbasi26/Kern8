@@ -214,11 +214,11 @@ def check_cold_home(direct, boot, fixture):
         sp.run(['mcopy', '-i', str(model), str(fixture), '::/tiny.gguf'], check=True)
         model_before = media_digest(model)
         backup_before = media_digest(backup)
-        def session(commands, readonly):
+        def session(commands, readonly, data_disk=backup):
             args = direct + ['-kernel', str(boot/'vmlinuz'), '-initrd', str(boot/'initrd.gz'),
                              '-append', 'quiet console=ttyS0,115200', '-drive',
                              f'if=virtio,format=raw,readonly=on,file={model}', '-drive',
-                             f'if=virtio,format=raw,readonly={readonly},file={backup}']
+                             f'if=virtio,format=raw,readonly={readonly},file={data_disk}']
             guest = sp.Popen(args, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.STDOUT)
             output = bytearray()
             try:
@@ -227,7 +227,7 @@ def check_cold_home(direct, boot, fixture):
                     def wait(marker, exact=False):
                         deadline = time.monotonic() + 30
                         while not (marker in output.splitlines() if exact else marker in output):
-                            if time.monotonic() > deadline:
+                            if time.monotonic() > deadline or b"K8_COLD_ERROR" in output.splitlines():
                                 raise AssertionError(f'Cold Home guest did not report {marker!r}')
                             if selector.select(0.2):
                                 chunk = os.read(guest.stdout.fileno(), 4096)
@@ -237,7 +237,7 @@ def check_cold_home(direct, boot, fixture):
                     wait(b'Offline local console;')
                     for i, line in enumerate(commands):
                         marker = f'K8_COLD_STEP_{i}'
-                        guest.stdin.write(f'{line} && echo {marker}\n'.encode())
+                        guest.stdin.write(f'{{ {line}; }} && echo {marker} || echo K8_COLD_ERROR\n'.encode())
                         guest.stdin.flush()
                         wait(marker.encode(), exact=True)
                     guest.stdin.write(b'poweroff -f\n')
@@ -298,6 +298,64 @@ def check_cold_home(direct, boot, fixture):
         print(f'Cold Home backup image unchanged on restore SHA256: {backup_saved}')
         print('Cold Home recovery passed: two isolated guests, verified export/import, unchanged media on restore')
 
+        # Test the user-facing builder and guest workflow together. A rejected
+        # ID gets its own boot so the host can compare every byte of the image.
+        script = str(Path(__file__).with_name('store-image.py'))
+        store = work/'home.img'
+        build = [sys.executable, script, str(store), 'desk_7', '--size-mib', '32']
+        for invalid in ('', '../bad', 'two words', 'a'*33):
+            if sp.run(build[:3]+[invalid], capture_output=True).returncode == 0 or store.exists():
+                raise AssertionError('Invalid volume ID accepted')
+        sp.run(build, check=True)
+        clean = media_digest(store)
+        if (sp.run(build, capture_output=True).returncode == 0 or
+                media_digest(store) != clean or store.stat().st_mode & 0o077):
+            raise AssertionError('Private store creation or overwrite guard failed')
+        rejected = session([
+            'kern8-drivers; ! kern8-store attach /dev/vdb wrong',
+            '! grep -q " /store " /proc/mounts',
+            '! kern8-home --store desk_7 desk </dev/null',
+            '! kern8-vault --store desk_7 export desk /tmp/missing.k8',
+            'test ! -e /run/home/desk'], 'off', store)
+        if 'Home store: volume ID mismatch' not in rejected or media_digest(store) != clean:
+            raise AssertionError('Foreign store modified or wrong rejection')
+        print('Home store mismatch refused, image unchanged:', clean)
+
+        attach = 'kern8-drivers; kern8-mount /dev/vda && kern8-store attach /dev/vdb desk_7'
+        saved = session([
+            attach,
+            'kern8-store check desk_7 && grep " /store " /proc/mounts',
+            '! kern8-store attach /dev/vdb desk_7',
+            '! kern8-home --store wrong desk </dev/null',
+            '! kern8-store detach wrong',
+            '(cd /store/workspaces && ! kern8-store detach desk_7)',
+            "printf 'note device PC17\\npin site Bonn\\ntask todo Verify\\nsnapshot\\ndone todo\\nquit\\n' | kern8-home --store desk_7 desk",
+            "printf 'Site PC17 is Bonn.\\n' > /tmp/guide.txt && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
+            '! kern8-vault --store desk_7 export desk /store/workspaces/bad.k8',
+            'kern8-vault --store desk_7 export desk /tmp/ok.k8',
+            "printf 'note device RAM_ONLY\\nquit\\n' | kern8-home desk",
+            'kern8-store detach desk_7 && umount /models',
+            '! kern8-home --store desk_7 desk </dev/null'], 'off', store)
+        if (media_digest(store) == clean or 'Home store detached: desk_7' not in saved or
+                'Imported 1 source lines' not in saved or
+                not any(line.startswith('/dev/vdb /store ext4 ') and
+                        {'rw','nodev','nosuid','noexec'} <= set(line.split()[3].split(','))
+                        for line in saved)):
+            raise AssertionError('Private store write and detach failed')
+        reopened = session([
+            'test ! -e /run/home/desk && ! grep -q " /store " /proc/mounts',
+            attach,
+            f'! kern8-home --store desk_7 --q4 desk /models/tiny.gguf {"0"*64} </dev/null',
+            f"printf 'list\\nstatus\\nraw Once upon a time\\nrestore\\ntasks\\nquit\\n' | kern8-home --store desk_7 --q4 desk /models/tiny.gguf {model_sha}",
+            'test ! -e /run/home/desk && kern8-store detach desk_7 && umount /models'], 'off', store)
+        if (not {'N device PC17 | P site Bonn | D todo Verify | R guide_1 Site PC17 is Bonn.',
+                 'T todo Verify', 'Model SHA256 mismatch', 'Home store detached: desk_7'} <= set(reopened)
+                or not any(line.startswith('HOME used=4/128 model=loaded ') and ' kv=3 ' in line for line in reopened)
+                or not any(line.startswith('USAGE prompt=5 reused=0 generated=8 ') for line in reopened)
+                or media_digest(model) != model_before):
+            raise AssertionError('Cold private store recovery failed')
+        sp.run(['e2fsck', '-fn', str(store)], check=True)
+        print('Persistent Home passed: fresh guests, independent RAM, Q4, snapshot, clean ext4, unchanged model')
 
 
 def main():
