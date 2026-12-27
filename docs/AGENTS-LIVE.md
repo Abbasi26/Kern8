@@ -18,6 +18,8 @@ Den Dienst starten. Im Client das Arbeitsverzeichnis auf den Kern8-Ordner setzen
 
 Der Adapter implementiert einen [MCP-stdio-Werkzeugserver](https://modelcontextprotocol.io/specification/2025-11-25/server/tools). Er bietet initialize, ping, tools/list und tools/call. kern8_status liest den Dienstzustand. kern8_submit nimmt prompt sowie optional max_tokens, weight und due_ms an. Die zurückgegebene id dient als Argument an kern8_get und kern8_cancel. Das Abbrechen erfolgt explizit über das Werkzeug. Es gibt keinen Datei-, Shell- oder Netzwerkzugriff über frei definierbare Werkzeuge. Antworten bleiben unzuverlässige Modelldaten.
 
+Weitere Werkzeuge: kern8_briefing liefert das Capability-Briefing. kern8_session_open, kern8_sessions, kern8_session_close und kern8_jobs verwalten parallele Arbeitskontexte. Mit --session bleiben Aufträge und Historie nach Session gefiltert. Ein Inhaber des gemeinsamen Tokens kann ohne Filter auf alle Sessions zugreifen. kern8_history_search, kern8_history_sessions, kern8_history_get und kern8_history_ingest lesen und ergänzen die Roh-Historie. Details in [Briefing, Sessions und Historie](AGENT-HOST.md).
+
 ## Zwei Hypothesen mit gemeinsamem Verlauf
 
 ~~~python

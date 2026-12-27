@@ -49,6 +49,8 @@ jobs:
           python tests\service.py || exit /b 1
           python tests\engine_lab.py || exit /b 1
           python tests\agents.py || exit /b 1
+          python tests\sessions.py || exit /b 1
+          python tests\node.py || exit /b 1
       - name: Verify portable binaries
         shell: powershell
         run: |
