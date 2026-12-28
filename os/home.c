@@ -176,15 +176,19 @@ static int ingest(const char *path,const char *prefix,int replace) {
         fclose(f); return 2;
     }
     unsigned retained=next.count;
-    char key[KEY+1],buf[VALUE+2];
+    /* Allow a UTF-8 BOM only at the beginning of a document, in
+       addition to the maximum line length and optional CR. */
+    char key[KEY+1],buf[VALUE+5];
     unsigned row=0;
     int rc;
     size_t remaining=65536;
     while ((rc=line(f,buf,sizeof buf,&remaining))==1) {
         if (++row>65536) {rc=-1;break;}
-        if (!*buf) continue;
+        const char *value=buf;
+        if (row==1 && !strncmp(buf,"\xef\xbb\xbf",3)) value+=3;
+        if (!*value) continue;
         snprintf(key,sizeof key,"%s_%u",prefix,row);
-        if (!insert(&next,'R',key,buf)) {rc=-1;break;}
+        if (!insert(&next,'R',key,value)) {rc=-1;break;}
     }
     fclose(f);
     if (rc || next.count==retained || !save("state",&next)) return 2;

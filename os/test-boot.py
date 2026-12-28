@@ -270,7 +270,7 @@ def check_cold_home(direct, boot, fixture):
         export_log = session([
             mount + ' && mount -t vfat -o rw,nosuid,nodev,noexec /dev/vdb /backup',
             "printf 'note device PC17\\npin site Bonn\\ntask audit Inspect\\ndone audit\\nquit\\n' | kern8-home cold",
-            "printf 'Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault ingest cold /tmp/guide.txt guide",
+            "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault ingest cold /tmp/guide.txt guide",
             "printf 'rename-source guide manual\\ndocuments 0\\nquit\\n' | kern8-home cold",
             "kern8-vault ingest cold /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home cold",
@@ -343,7 +343,7 @@ def check_cold_home(direct, boot, fixture):
             '! kern8-store detach wrong',
             '(cd /store/workspaces && ! kern8-store detach desk_7)',
             "printf 'note device PC17\\npin site Bonn\\ntask todo Verify\\nsnapshot\\ndone todo\\nquit\\n' | kern8-home --store desk_7 desk",
-            "printf 'Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
+            "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
             "printf 'rename-source guide manual\\ndocuments 0\\nquit\\n' | kern8-home --store desk_7 desk",
             "kern8-vault --store desk_7 ingest desk /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home --store desk_7 desk",
