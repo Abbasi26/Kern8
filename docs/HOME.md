@@ -219,6 +219,16 @@ innerhalb des Dokuments; es gibt keinen Rückfall auf die globale Suche.
 
 Mit `document PREFIX OFFSET` kann der Betreiber die vollständigen Quellzeilen genau eines Dokuments in numerischer Zeilenreihenfolge in Seiten zu höchstens acht Einträgen lesen. Der Offset zählt vorhandene Zeilen, nicht Zeilennummern. `next` gibt den nächsten Offset oder `end` an; unbekannte Präfixe zeigen null Zeilen. Andere Dokumente, verschachtelte Präfixe und Notizen bleiben ausgeschlossen. Die Ausgabe verändert weder den Workspace noch den Modellkontext.
 
+Mit `document-around KEY RADIUS` liest der Betreiber zu einem vorhandenen
+kanonischen Quellschlüssel auch dessen Nachbarzeilen. Zum Beispiel zeigt
+`document-around guide_17 2` vorhandene Zeilen 15 bis 19 desselben Dokuments,
+numerisch sortiert. Der Radius ist 0 bis 3 (maximal sieben Zeilen).
+Leerzeilen und fehlende Zeilen werden nicht erfunden oder durch weiter entfernte
+Zeilen ersetzt. Verschachtelte Dokumente und private Notizen bleiben ausgeschlossen;
+fehlende oder nichtkanonische Schlüssel werden abgelehnt. Die Ausgabe nennt das
+Zeilenintervall und die Zahl der vorhandenen Zeilen. Der Befehl ist rein lesend
+und verändert weder Workspace noch Modellkontext.
+
 Mit `recall-page OFFSET TERMS` und `recall-source-page PREFIX OFFSET TERMS`
 kann der Betreiber auch bei mehr als acht Treffern alle passenden Quellen lesen,
 global oder genau in einem Dokument. Beispielsweise liefert

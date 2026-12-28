@@ -501,3 +501,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [line for line in out.splitlines() if line.startswith('MATCH [')]==[
         f'MATCH [source_{i:03d}] Site PC17' for i in range(120,128)]
 print('Bounded global and scoped search pagination, stable ranking, full capacity and no mutations OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    backup = root/'neighbors.k8'
+    backup.write_text("K8HOME1\nR guide_5 Five\nR guide_1 One\nR guide_3 Match\n"
+                      "R guide_2_1 Nested secret\nR guide_04 Legacy secret\n"
+                      "N guide_2 Private secret\nR guide_10 Far\n"
+                      "R end_65536 End\nR end_65534 Near\nEND\n")
+    home('book','import',backup)
+    state=root/'book/state'
+    saved=state.read_bytes()
+    out=home('book',stdin=b'document-around guide_3 2\ndocument-around guide_1 0\n'
+                          b'document-around end_65536 3\n')
+    assert [line for line in out.splitlines() if line.startswith('SOURCE ')] == [
+        'SOURCE [guide_1] One','SOURCE [guide_3] Match','SOURCE [guide_5] Five',
+        'SOURCE [guide_1] One','SOURCE [end_65534] Near','SOURCE [end_65536] End'],out
+    assert 'DOCUMENT AROUND [guide_3] first=1 last=5 shown=3' in out
+    assert 'DOCUMENT AROUND [guide_1] first=1 last=1 shown=1' in out
+    assert 'DOCUMENT AROUND [end_65536] first=65533 last=65536 shown=2' in out
+    assert 'secret' not in out and 'Far' not in out
+    out=home('book',stdin=b'document-around guide_3 -1\ndocument-around guide_3 4\n'
+                          b'document-around guide_3 1 extra\ndocument-around guide_3\n'
+                          b'document-around guide_4 1\ndocument-around guide_2 1\n'
+                          b'document-around guide_04 1\ndocument-around guide_3 999999999999999999999999\n'
+                          b'document-around ../bad 1\n')
+    assert out.count('ERR document-around')==9 and 'SOURCE [' not in out
+    assert state.read_bytes()==saved
+print('Bounded source-line neighborhoods, sparse and edge rows, exact group isolation OK')
