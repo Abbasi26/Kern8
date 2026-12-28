@@ -685,7 +685,7 @@ static void based(char *args) {
     }
     source_answer(selected,count,q);
 }
-static void recall(char *args,int research,int scoped) {
+static void recall(char *args,int research,int scoped,int paged) {
     char *prefix=NULL;
     if (scoped) {
         char *sep=strchr(args,' ');
@@ -693,6 +693,19 @@ static void recall(char *args,int research,int scoped) {
         *sep++=0;
         if (!key_ok(args) || strlen(args)>24) {puts("ERR source scope");return;}
         prefix=args;
+        args=sep;
+    }
+    unsigned skip=0;
+    if (paged) {
+        char *sep=strchr(args,' ');
+        const char *end;
+        long long offset;
+        if (sep) *sep++=0;
+        if (!sep || !*args || args[strspn(args,"0123456789")] ||
+            !number(args,&offset,&end) || *end || offset<0 || offset>CAP) {
+            puts("ERR recall page OFFSET TERMS");return;
+        }
+        skip=(unsigned)offset;
         args=sep;
     }
     char *question=NULL;
@@ -714,27 +727,27 @@ static void recall(char *args,int research,int scoped) {
         terms[count++]=w;
     }
     if (!count) {puts("ERR missing search terms");return;}
-    const item *hits[HITS];
-    unsigned spans[HITS],total=0,shown=0;
+    /* All matches cost only CAP bounded pointers and scores. Preserve the
+       existing relevance/key order across pages; legacy output stays unchanged. */
+    const item *hits[CAP];
+    unsigned spans[CAP],total=0;
     for (unsigned i=0;i<data.count;++i) {
         const item *r=&data.entries[i];
         if (r->kind!='R' || (prefix && !document_row(r,prefix))) continue;
         unsigned span=window_size(r->text,terms,count);
         if (span==UINT_MAX) continue;
-        ++total;
         unsigned at=0;
-        while (at<shown && (spans[at]<span ||
+        while (at<total && (spans[at]<span ||
                (spans[at]==span && strcmp(hits[at]->key,r->key)<0))) ++at;
-        if (at==HITS) continue;
-        if (shown<HITS) ++shown;
-        for (unsigned k=shown-1;k>at;--k) {
+        for (unsigned k=total;k>at;--k) {
             hits[k]=hits[k-1];
             spans[k]=spans[k-1];
         }
         hits[at]=r;
         spans[at]=span;
+        ++total;
     }
-    if (!total) {puts("UNKNOWN");return;}
+    if (!total && !paged) {puts("UNKNOWN");return;}
     if (research) {
         if (total>SOURCES) {
             printf("ERR %u matching sources; narrow search or use based\n",total);
@@ -743,9 +756,15 @@ static void recall(char *args,int research,int scoped) {
         source_answer(hits,total,question);
         return;
     }
-    for (unsigned j=0;j<shown;++j)
+    unsigned shown=0;
+    for (unsigned j=skip;j<total && shown<HITS;++j,++shown)
         printf("MATCH [%s] %s\n",hits[j]->key,hits[j]->text);
-    printf("MATCHES shown=%u total=%u\n",shown,total);
+    if (paged) {
+        printf("MATCH PAGE offset=%u shown=%u total=%u",skip,shown,total);
+        if (skip+shown<total) printf(" next=%u",skip+shown);
+        else printf(" next=end");
+        putchar('\n');
+    } else printf("MATCHES shown=%u total=%u\n",shown,total);
 }
 static void help(void) {
     puts("Kern8 Home | N note, P pinned memory, T open task, D done, R source\n"
@@ -757,6 +776,7 @@ static void help(void) {
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
          "documents OFFSET | document PREFIX OFFSET | recall TERMS | research TERMS | QUESTION\n"
          "recall-source PREFIX TERMS | research-source PREFIX TERMS | QUESTION\n"
+         "recall-page OFFSET TERMS | recall-source-page PREFIX OFFSET TERMS\n"
          "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");
 }
 static int command(char *s) {
@@ -789,8 +809,9 @@ static int command(char *s) {
     else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"documents")) documents(arg);
     else if (!strcmp(s,"document")) document(arg);
-    else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"),0);
-    else if (!strcmp(s,"recall-source") || !strcmp(s,"research-source")) recall(arg,!strcmp(s,"research-source"),1);
+    else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"),0,0);
+    else if (!strcmp(s,"recall-source") || !strcmp(s,"research-source")) recall(arg,!strcmp(s,"research-source"),1,0);
+    else if (!strcmp(s,"recall-page") || !strcmp(s,"recall-source-page")) recall(arg,0,!strcmp(s,"recall-source-page"),1);
     else if (!strcmp(s,"based")) based(arg);
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
