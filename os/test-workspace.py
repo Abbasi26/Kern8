@@ -529,3 +529,26 @@ with tempfile.TemporaryDirectory() as tmp:
     assert out.count('ERR document-around')==9 and 'SOURCE [' not in out
     assert state.read_bytes()==saved
 print('Bounded source-line neighborhoods, sparse and edge rows, exact group isolation OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    assert 'PROGRESS total=0 open=0 done=0 percent=n/a' in home('book',stdin=b'progress\n')
+    backup=root/'tasks.k8'
+    backup.write_text("K8HOME1\n"+"".join(
+        f"{'D' if i%3==0 else 'T'} job_{i} PC17 row {i}\n" for i in range(125))+
+        "N note PC17 private\nP pin PC17 private\nR guide_1 PC17 source\nEND\n")
+    home('book','import',backup)
+    state=root/'book/state'
+    saved=state.read_bytes()
+    out=home('book',stdin=b'progress\nprogress PC17\nprogress pc17\nprogress job_12\nbrowse tasks 120 PC17\nbrowse tasks 125 PC17\n')
+    assert out.count('PROGRESS total=125 open=83 done=42 percent=33')==2,out
+    assert 'PROGRESS total=0 open=0 done=0 percent=n/a' in out
+    assert 'PROGRESS total=6 open=3 done=3 percent=50' in out
+    assert 'PAGE offset=120 shown=5 total=125 next=end' in out
+    assert 'PAGE offset=125 shown=0 total=125 next=end' in out
+    assert 'private' not in out and 'source' not in out and state.read_bytes()==saved
+    out=home('book',stdin=b'snapshot\ndone-many job_1,job_2\nprogress\nopen job_0\nprogress\nrestore\nprogress\n')
+    assert 'PROGRESS total=125 open=81 done=44 percent=35' in out
+    assert 'PROGRESS total=125 open=82 done=43 percent=34' in out
+    assert out.endswith('PROGRESS total=125 open=83 done=42 percent=33\n') and state.read_bytes()==saved
+print('Full capacity task progress, literal filtering, paging and restored lifecycle OK')
