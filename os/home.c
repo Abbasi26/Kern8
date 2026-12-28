@@ -58,16 +58,21 @@ static int insert(book *b,char kind,const char *key,const char *value) {
     strcpy(r->text,value);
     return 1;
 }
-static int line(FILE *in,char *s,size_t size) {
+/* Only document ingestion accepts an unterminated final line. Track the
+   actual byte budget as well as the initial file size. */
+static int line(FILE *in,char *s,size_t size,size_t *remaining) {
     size_t i=0;
     int c,bad=0;
-    while ((c=getc(in))!=EOF && c!='\n') {
+    while ((c=getc(in))!=EOF) {
+        if (remaining && !*remaining) return -1;
+        if (remaining) --*remaining;
+        if (c=='\n') break;
         if (!c || i+1>=size) bad=1;
         else s[i++]=(char)c;
     }
-    if (ferror(in) || bad || (c==EOF && i)) return -1;
-    if (c==EOF) return 0;
-    if (i && s[i-1]=='\r') --i;
+    if (ferror(in) || bad || (c==EOF && i && !remaining)) return -1;
+    if (c==EOF && !i) return 0;
+    if (c=='\n' && i && s[i-1]=='\r') --i;
     s[i]=0;
     return printable(s) ? 1 : -1;
 }
@@ -81,10 +86,10 @@ static int load_book(const char *name,book *b,int empty_ok) {
     FILE *f=fdopen(fd,"r");
     if (!f) {close(fd);return 0;}
     char s[LINE];
-    int ok=line(f,s,sizeof s)==1 && !strcmp(s,"K8HOME1");
+    int ok=line(f,s,sizeof s,NULL)==1 && !strcmp(s,"K8HOME1");
     while (ok) {
-        if (line(f,s,sizeof s)!=1) {ok=0;break;}
-        if (!strcmp(s,"END")) {ok=line(f,s,sizeof s)==0;break;}
+        if (line(f,s,sizeof s,NULL)!=1) {ok=0;break;}
+        if (!strcmp(s,"END")) {ok=line(f,s,sizeof s,NULL)==0;break;}
         char *sep;
         if (!s[0] || !strchr("NTDPR",s[0]) || s[1]!=' ' || !(sep=strchr(s+2,' '))) {
             ok=0;break;
@@ -174,7 +179,8 @@ static int ingest(const char *path,const char *prefix,int replace) {
     char key[KEY+1],buf[VALUE+2];
     unsigned row=0;
     int rc;
-    while ((rc=line(f,buf,sizeof buf))==1) {
+    size_t remaining=65536;
+    while ((rc=line(f,buf,sizeof buf,&remaining))==1) {
         if (++row>65536) {rc=-1;break;}
         if (!*buf) continue;
         snprintf(key,sizeof key,"%s_%u",prefix,row);
@@ -793,7 +799,7 @@ int main(int argc,char **argv) {
     for (;;) {
         if (isatty(0)) fputs("home> ",stdout);
         fflush(stdout);
-        int rc=line(stdin,buf,sizeof buf);
+        int rc=line(stdin,buf,sizeof buf,NULL);
         if (!rc) break;
         if (rc<0) {
             pending[0]=0;
