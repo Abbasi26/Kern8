@@ -552,3 +552,27 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'PROGRESS total=125 open=82 done=43 percent=34' in out
     assert out.endswith('PROGRESS total=125 open=83 done=42 percent=33\n') and state.read_bytes()==saved
 print('Full capacity task progress, literal filtering, paging and restored lifecycle OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    assert 'CAPACITY used=0 limit=128 free=128 notes=0 pins=0 open=0 done=0 source_lines=0' in home('book',stdin=b'capacity\n')
+    doc=root/'guide.txt'
+    doc.write_text('Source one\n\nSource three\n')
+    home('book','ingest',doc,'src')
+    home('book',stdin=b'note private confidential\npin pinned confidential\ntask todo confidential\ntask completed confidential\ndone completed\nsnapshot\n')
+    state=root/'book/state'
+    saved=state.read_bytes()
+    full='CAPACITY used=6 limit=128 free=122 notes=1 pins=1 open=1 done=1 source_lines=2'
+    out=home('book',stdin=b'capacity\ncapacity unexpected\n')
+    assert full in out and 'ERR command or storage' in out and 'confidential' not in out
+    assert state.read_bytes()==saved
+    out=home('book',stdin=b'promote private\nopen completed\nremove-source src\ncapacity\nrestore\ncapacity\n')
+    assert 'CAPACITY used=4 limit=128 free=124 notes=0 pins=2 open=2 done=0 source_lines=0' in out
+    assert out.endswith(full+'\n') and state.read_bytes()==saved
+    backup=root/'full.k8'
+    backup.write_text('K8HOME1\n'+''.join(f'R legacy{i} text\n' for i in range(128))+'END\n')
+    home('full','import',backup)
+    out=home('full',stdin=b'capacity\nnote overflow refused\ncapacity\n')
+    assert out.count('CAPACITY used=128 limit=128 free=0 notes=0 pins=0 open=0 done=0 source_lines=128')==2
+    assert 'ERR command or storage' in out
+print('Shared capacity, source-line accounting, lifecycle, full limit and privacy OK')

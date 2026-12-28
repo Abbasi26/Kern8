@@ -337,6 +337,22 @@ static void query(const char *op,const char *arg,char *out) {
     }
     if (!used) strcpy(out,"(empty)");
 }
+/* Shared record capacity: every source line consumes one slot, not one
+   document. Never print record contents, invoke inference or edit storage. */
+static void capacity(void) {
+    unsigned notes=0,pins=0,open=0,done=0,sources=0;
+    for (unsigned i=0;i<data.count;++i) {
+        switch (data.entries[i].kind) {
+        case 'N': ++notes; break;
+        case 'P': ++pins; break;
+        case 'T': ++open; break;
+        case 'D': ++done; break;
+        case 'R': ++sources; break;
+        }
+    }
+    printf("CAPACITY used=%u limit=%u free=%u notes=%u pins=%u open=%u done=%u source_lines=%u\n",
+           data.count,(unsigned)CAP,(unsigned)CAP-data.count,notes,pins,open,done,sources);
+}
 /* Operator-only task totals, using the same literal filter as browse. */
 static void progress(const char *term) {
     unsigned open=0,done=0;
@@ -825,7 +841,7 @@ static void help(void) {
          "rename OLD NEW | rename-source OLD NEW | remove-source PREFIX | promote KEY | unpin KEY\n"
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
-         "progress [TEXT] | browse all|notes|pins|tasks|todo|done|sources OFFSET [TEXT]\n"
+         "capacity | progress [TEXT] | browse all|notes|pins|tasks|todo|done|sources OFFSET [TEXT]\n"
          "documents OFFSET | document PREFIX OFFSET | document-around KEY RADIUS\n"
          "recall TERMS | research TERMS | QUESTION\n"
          "recall-source PREFIX TERMS | research-source PREFIX TERMS | QUESTION\n"
@@ -859,6 +875,7 @@ static int command(char *s) {
     } else if ((!strcmp(s,"find") || !strcmp(s,"get")) && *arg) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
+    else if (!strcmp(s,"capacity") && !*arg) capacity();
     else if (!strcmp(s,"progress")) progress(arg);
     else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"documents")) documents(arg);
