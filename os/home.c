@@ -451,6 +451,43 @@ static void document(char *args) {
 invalid:
     puts("ERR document PREFIX OFFSET");
 }
+/* Read the physical source-line neighborhood of a canonical match.
+   A blank/deleted row remains absent rather than borrowing a distant line. */
+static void document_around(char *args) {
+    char *radius=strchr(args,' ');
+    const char *end;
+    long long range;
+    if (!radius) goto invalid;
+    *radius++=0;
+    if (!key_ok(args) || !*radius || radius[strspn(radius,"0123456789")] ||
+        !number(radius,&range,&end) || *end || range<0 || range>3) goto invalid;
+    const char *sep=strrchr(args,'_');
+    if (!sep || sep==args || sep-args>24) goto invalid;
+    char prefix[25]={0};
+    memcpy(prefix,args,(size_t)(sep-args));
+    const item *center=NULL;
+    for (unsigned i=0;i<data.count;++i)
+        if (!strcmp(data.entries[i].key,args)) {center=&data.entries[i];break;}
+    if (!center || !document_row(center,prefix)) goto invalid;
+    unsigned row=(unsigned)strtoul(sep+1,NULL,10), radius_n=(unsigned)range;
+    unsigned low=row>radius_n?row-radius_n:1;
+    unsigned high=row+radius_n>65536?65536:row+radius_n;
+    source_line rows[7];
+    unsigned total=0;
+    for (unsigned i=0;i<data.count;++i) {
+        const item *r=&data.entries[i];
+        if (!document_row(r,prefix)) continue;
+        unsigned n=(unsigned)strtoul(r->key+strlen(prefix)+1,NULL,10);
+        if (n>=low && n<=high) rows[total++]=(source_line){r,n};
+    }
+    qsort(rows,total,sizeof rows[0],source_order);
+    for (unsigned i=0;i<total;++i)
+        printf("SOURCE [%s] %s\n",rows[i].record->key,rows[i].record->text);
+    printf("DOCUMENT AROUND [%s] first=%u last=%u shown=%u\n",args,low,high,total);
+    return;
+invalid:
+    puts("ERR document-around KEY RADIUS (0-3; existing canonical source required)");
+}
 typedef struct { char s[OUT]; size_t len; int single,stop; } answer;
 static int emit(void *ctx,int32_t id,const char *p,uint32_t n) {
     (void)id;
@@ -774,7 +811,8 @@ static void help(void) {
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
-         "documents OFFSET | document PREFIX OFFSET | recall TERMS | research TERMS | QUESTION\n"
+         "documents OFFSET | document PREFIX OFFSET | document-around KEY RADIUS\n"
+         "recall TERMS | research TERMS | QUESTION\n"
          "recall-source PREFIX TERMS | research-source PREFIX TERMS | QUESTION\n"
          "recall-page OFFSET TERMS | recall-source-page PREFIX OFFSET TERMS\n"
          "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");
@@ -809,6 +847,7 @@ static int command(char *s) {
     else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"documents")) documents(arg);
     else if (!strcmp(s,"document")) document(arg);
+    else if (!strcmp(s,"document-around")) document_around(arg);
     else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"),0,0);
     else if (!strcmp(s,"recall-source") || !strcmp(s,"research-source")) recall(arg,!strcmp(s,"research-source"),1,0);
     else if (!strcmp(s,"recall-page") || !strcmp(s,"recall-source-page")) recall(arg,0,!strcmp(s,"recall-source-page"),1);
