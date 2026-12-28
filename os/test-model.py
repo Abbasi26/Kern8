@@ -10,7 +10,7 @@ exe = Path(sys.argv[1]).resolve()
 model = Path(sys.argv[2]).resolve()
 with tempfile.TemporaryDirectory() as tmp:
     doc = Path(tmp)/"guide.txt"
-    doc.write_text("Site PC17 is Bonn.\n", encoding="utf-8")
+    doc.write_text("Site PC17 is Bonn.", encoding="utf-8")
     sp.run([exe,"desk","ingest",doc,"guide"],cwd=tmp,check=True)
     env = dict(os.environ,K8_HOME_KV="q4")
     cmd = [exe,"desk",model,"1024"]

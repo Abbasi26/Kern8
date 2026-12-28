@@ -389,3 +389,24 @@ with tempfile.TemporaryDirectory() as tmp:
     home("work", stdin=b"restore\n")
     assert state.read_bytes() == previous
 print("Atomic document removal preserves neighbors, snapshot and transfer OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/"source.txt"
+    doc.write_bytes("first\r\n\nGröße 42".encode())
+    home("work", "ingest", doc, "guide")
+    state = root/"work/state"
+    assert state.read_bytes() == "K8HOME1\nR guide_1 first\nR guide_3 Größe 42\nEND\n".encode()
+    original = state.read_bytes()
+    for payload in (b"valid\ninvalid\r", b"valid\ninvalid\0", b"valid\n\xc3",
+                    b"valid\n"+b"x"*513, b"\n"*65536+b"x"):
+        doc.write_bytes(payload)
+        home("work", "replace-source", doc, "guide", status=2)
+        assert state.read_bytes() == original
+    doc.write_bytes(b"\n"+b"x"*512)
+    home("work", "replace-source", doc, "guide")
+    assert state.read_bytes() == b"K8HOME1\nR guide_2 "+b"x"*512+b"\nEND\n"
+    doc.write_bytes(b"one")
+    home("work", "ingest", doc, "single")
+    assert "R single_1 one" in home("work", stdin=b"get single_1\n")
+print("Document final line import, strict bounds and atomic replacement OK")
