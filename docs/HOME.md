@@ -376,3 +376,23 @@ Die rein lesende Betreiberansicht zeigt keine Inhalte, verwendet kein
 Modell und ändert weder Arbeitsbereich noch KV-Cache. Der Wert beschreibt
 Datensätze im aktuellen Arbeitsbereich, nicht RAM, VRAM oder freien
 Festplattenspeicher.
+
+
+### Dokumentimport vorab prüfen
+
+In einem vorhandenen Arbeitsbereich kann der Operator den Import oder die
+Ersetzung ohne Schreibzugriff auf den Arbeitsbereich prüfen:
+
+```sh
+kern8-vault plan-ingest projekt /models/guide.txt guide
+kern8-vault --store schreibtisch plan-replace-source projekt /models/guide.txt guide
+# Nativ: k8home projekt plan-ingest /absoluter/pfad/guide.txt guide
+```
+
+Die Vorschau verwendet denselben begrenzten Parser, dieselben Schlüssel und
+Kapazitätsgrenzen wie der tatsächliche Import. Sie gibt nur die voraussichtliche
+Anzahl entfernter und hinzugefügter Zeilen, belegter und freier Plätze aus.
+Sie erstellt keinen neuen Arbeitsbereich und ändert weder Zustand noch Snapshot.
+Kollisionen, überlaufende Kapazität und unbekannte Ersetzungspräfixe werden
+abgewiesen. Die Vorschau ist keine Reservierung: Import und Ersetzung prüfen
+Datei und Zustand beim tatsächlichen Aufruf erneut.

@@ -156,7 +156,7 @@ static int export_book(const char *path,const book *b) {
 }
 
 /* Only an operator may ingest a file. Parse all records before publishing. */
-static int ingest(const char *path,const char *prefix,int replace) {
+static int ingest(const char *path,const char *prefix,int replace,int plan) {
     if (*path!='/' || !key_ok(prefix) || strlen(prefix)>24) return 2;
     int fd=open(path,O_NOFOLLOW|O_NONBLOCK|O_RDONLY);
     if (fd<0) return 2;
@@ -173,7 +173,9 @@ static int ingest(const char *path,const char *prefix,int replace) {
         else next.entries[next.count++]=data.entries[i];
     }
     if ((!replace && removed) || (replace && !removed)) {
-        fclose(f); return 2;
+        fclose(f);
+        if (plan) fputs(replace?"ERR source prefix missing\n":"ERR source prefix exists\n",stderr);
+        return 2;
     }
     unsigned retained=next.count;
     /* Allow a UTF-8 BOM only at the beginning of a document, in
@@ -188,10 +190,24 @@ static int ingest(const char *path,const char *prefix,int replace) {
         if (row==1 && !strncmp(buf,"\xef\xbb\xbf",3)) value+=3;
         if (!*value) continue;
         snprintf(key,sizeof key,"%s_%u",prefix,row);
-        if (!insert(&next,'R',key,value)) {rc=-1;break;}
+        if (!insert(&next,'R',key,value)) {
+            if (plan) {
+                if (lookup(&next,key)>=0) fprintf(stderr,"ERR key collision [%s]\n",key);
+                else if (strlen(value)>VALUE || !printable(value)) fputs("ERR invalid source line\n",stderr);
+                else fputs("ERR workspace capacity\n",stderr);
+            }
+            rc=-1;break;
+        }
     }
     fclose(f);
-    if (rc || next.count==retained || !save("state",&next)) return 2;
+    if (rc || next.count==retained) return 2;
+    if (plan) {
+        printf("INGEST PLAN mode=%s remove=%u add=%u used=%u limit=%u free=%u\n",
+               replace?"replace":"new",removed,next.count-retained,next.count,
+               (unsigned)CAP,(unsigned)CAP-next.count);
+        return 0;
+    }
+    if (!save("state",&next)) return 2;
     if (replace) printf("Replaced %u source lines with %u\n",removed,next.count-retained);
     else printf("Imported %u source lines\n",next.count-retained);
     return 0;
@@ -894,11 +910,12 @@ static int command(char *s) {
 }
 #ifndef HOME_TEST
 int main(int argc,char **argv) {
-    if ((argc!=2 && argc!=4 && !(argc==5 && (!strcmp(argv[2],"ingest") || !strcmp(argv[2],"replace-source")))) || !key_ok(argv[1])) return 2;
+    int plan=argc==5 && (!strcmp(argv[2],"plan-ingest") || !strcmp(argv[2],"plan-replace-source"));
+    if ((argc!=2 && argc!=4 && !(argc==5 && (plan || !strcmp(argv[2],"ingest") || !strcmp(argv[2],"replace-source")))) || !key_ok(argv[1])) return 2;
     umask(077);
     int recovery=argc==4 && !strcmp(argv[2],"recover");
     int exporting=argc==4 && !strcmp(argv[2],"export");
-    if (!recovery && !exporting) {
+    if (!recovery && !exporting && !plan) {
         if (!mkdir(argv[1],0700)) sync_directory(open(".",O_RDONLY|O_DIRECTORY));
         else if (errno!=EEXIST) return 2;
     }
@@ -907,7 +924,7 @@ int main(int argc,char **argv) {
         !load_book(recovery?"snapshot":"state",&data,!recovery)) {
         fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
     }
-    if (argc==5) return ingest(argv[3],argv[4],!strcmp(argv[2],"replace-source"));
+    if (argc==5) return ingest(argv[3],argv[4],!strcmp(argv[2],"replace-source") || !strcmp(argv[2],"plan-replace-source"),plan);
     if (exporting || recovery) return export_book(argv[3],&data);
     if (argc==4 && !strcmp(argv[2],"import")) {
         if (argv[3][0]!='/' || data.count || !load_book(argv[3],&data,0) ||

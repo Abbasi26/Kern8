@@ -270,7 +270,7 @@ def check_cold_home(direct, boot, fixture):
         export_log = session([
             mount + ' && mount -t vfat -o rw,nosuid,nodev,noexec /dev/vdb /backup',
             "printf 'note device PC17\\npin site Bonn\\ntask audit Inspect\\ndone audit\\nquit\\n' | kern8-home cold",
-            "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault ingest cold /tmp/guide.txt guide",
+            "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault plan-ingest cold /tmp/guide.txt guide && kern8-vault ingest cold /tmp/guide.txt guide",
             "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\ndocument-around manual_1 2\\ncapacity\\nprogress\\nbrowse tasks 0\\nrecall-page 0 site pc17\\nrecall-source-page manual 0 site pc17\\nrecall-source-page guide 0 site pc17\\nquit\\n' | kern8-home cold",
             "kern8-vault ingest cold /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home cold",
@@ -280,6 +280,7 @@ def check_cold_home(direct, boot, fixture):
         hashes = [m.group(1) for line in export_log
                   if (m := re.fullmatch(r'([0-9a-f]{64})  /backup/work\.k8', line))]
         if (len(hashes) != 1 or media_digest(backup) == backup_before or
+                'INGEST PLAN mode=new remove=0 add=1 used=4 limit=128 free=124' not in export_log or
                 'DOCUMENT [manual] lines=1 first=1 last=1' not in export_log or
                 'DOCUMENT AROUND [manual_1] first=1 last=3 shown=1' not in export_log or
                 'PROGRESS total=1 open=0 done=1 percent=100' not in export_log or
@@ -349,7 +350,7 @@ def check_cold_home(direct, boot, fixture):
             '! kern8-store detach wrong',
             '(cd /store/workspaces && ! kern8-store detach desk_7)',
             "printf 'note device PC17\\npin site Bonn\\ntask todo Verify\\nsnapshot\\ndone todo\\nquit\\n' | kern8-home --store desk_7 desk",
-            "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
+            "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault --store desk_7 plan-ingest desk /tmp/guide.txt guide && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
             "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\ndocument-around manual_1 2\\ncapacity\\nprogress\\nbrowse tasks 0\\nrecall-page 0 site pc17\\nrecall-source-page manual 0 site pc17\\nrecall-source-page guide 0 site pc17\\nquit\\n' | kern8-home --store desk_7 desk",
             "kern8-vault --store desk_7 ingest desk /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home --store desk_7 desk",
@@ -360,6 +361,7 @@ def check_cold_home(direct, boot, fixture):
             '! kern8-home --store desk_7 desk </dev/null'], 'off', store)
         if (media_digest(store) == clean or 'Home store detached: desk_7' not in saved or
                 'Imported 1 source lines' not in saved or
+                'INGEST PLAN mode=new remove=0 add=1 used=4 limit=128 free=124' not in saved or
                 'DOCUMENT [manual] lines=1 first=1 last=1' not in saved or
                 'DOCUMENT AROUND [manual_1] first=1 last=3 shown=1' not in saved or
                 'PROGRESS total=1 open=0 done=1 percent=100' not in saved or
