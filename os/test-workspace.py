@@ -431,3 +431,23 @@ with tempfile.TemporaryDirectory() as tmp:
     home('book','replace-source',doc,'manual')
     assert 'R manual_2 Site Berlin\n' in (root/'book/state').read_text()
 print('UTF-8 BOM document import and atomic replacement OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    backup = root/'unordered.k8'
+    backup.write_text("K8HOME1\n" + "".join(f"R guide_{i} Row {i}\n" for i in (12,2,7,5,11,3,10,1,6,9,8)) +
+                      "R guide_1_1 Nested secret\nR guide_04 Legacy secret\nN guide_4 Private secret\nEND\n")
+    home('book','import',backup)
+    state=root/'book/state'
+    saved=state.read_bytes()
+    out=home('book',stdin=b'document guide 0\ndocument guide 8\ndocument guide 128\ndocument missing 0\n')
+    assert [line for line in out.splitlines() if line.startswith('SOURCE ')] == [
+        f'SOURCE [guide_{i}] Row {i}' for i in (1,2,3,5,6,7,8,9,10,11,12)]
+    assert 'DOCUMENT PAGE [guide] offset=0 shown=8 total=11 next=8' in out
+    assert 'DOCUMENT PAGE [guide] offset=8 shown=3 total=11 next=end' in out
+    assert 'DOCUMENT PAGE [guide] offset=128 shown=0 total=11 next=end' in out
+    assert 'DOCUMENT PAGE [missing] offset=0 shown=0 total=0 next=end' in out
+    assert 'secret' not in out
+    out=home('book',stdin=b'document guide\ndocument guide -1\ndocument guide 129\ndocument guide 0 extra\ndocument ../bad 0\n')
+    assert out.count('ERR document PREFIX OFFSET')==5 and state.read_bytes()==saved
+print('Bounded exact document reading in numeric source-row order OK')
