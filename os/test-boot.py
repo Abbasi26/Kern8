@@ -271,7 +271,7 @@ def check_cold_home(direct, boot, fixture):
             mount + ' && mount -t vfat -o rw,nosuid,nodev,noexec /dev/vdb /backup',
             "printf 'note device PC17\\npin site Bonn\\ntask audit Inspect\\ndone audit\\nquit\\n' | kern8-home cold",
             "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault ingest cold /tmp/guide.txt guide",
-            "printf 'rename-source guide manual\\ndocuments 0\\nquit\\n' | kern8-home cold",
+            "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\nquit\\n' | kern8-home cold",
             "kern8-vault ingest cold /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home cold",
             'kern8-vault export cold /backup/work.k8',
@@ -280,7 +280,8 @@ def check_cold_home(direct, boot, fixture):
         hashes = [m.group(1) for line in export_log
                   if (m := re.fullmatch(r'([0-9a-f]{64})  /backup/work\.k8', line))]
         if (len(hashes) != 1 or media_digest(backup) == backup_before or
-                'DOCUMENT [manual] lines=1 first=1 last=1' not in export_log or 'UNKNOWN' not in export_log):
+                'DOCUMENT [manual] lines=1 first=1 last=1' not in export_log or
+                'SOURCE [manual_1] Site PC17 is Bonn.' not in export_log or 'UNKNOWN' not in export_log):
             raise AssertionError('Cold Home export not confirmed')
         # Separate trusted receipt: read the actual file from the powered-off
         # disk outside either guest, then verify the reported digest.
@@ -344,7 +345,7 @@ def check_cold_home(direct, boot, fixture):
             '(cd /store/workspaces && ! kern8-store detach desk_7)',
             "printf 'note device PC17\\npin site Bonn\\ntask todo Verify\\nsnapshot\\ndone todo\\nquit\\n' | kern8-home --store desk_7 desk",
             "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
-            "printf 'rename-source guide manual\\ndocuments 0\\nquit\\n' | kern8-home --store desk_7 desk",
+            "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\nquit\\n' | kern8-home --store desk_7 desk",
             "kern8-vault --store desk_7 ingest desk /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home --store desk_7 desk",
             '! kern8-vault --store desk_7 export desk /store/workspaces/bad.k8',
@@ -354,7 +355,8 @@ def check_cold_home(direct, boot, fixture):
             '! kern8-home --store desk_7 desk </dev/null'], 'off', store)
         if (media_digest(store) == clean or 'Home store detached: desk_7' not in saved or
                 'Imported 1 source lines' not in saved or
-                'DOCUMENT [manual] lines=1 first=1 last=1' not in saved or 'UNKNOWN' not in saved or
+                'DOCUMENT [manual] lines=1 first=1 last=1' not in saved or
+                'SOURCE [manual_1] Site PC17 is Bonn.' not in saved or 'UNKNOWN' not in saved or
                 not any(line.startswith('/dev/vdb /store ext4 ') and
                         {'rw','nodev','nosuid','noexec'} <= set(line.split()[3].split(','))
                         for line in saved)):

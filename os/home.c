@@ -416,6 +416,41 @@ static void documents(const char *arg) {
     else printf(" next=end");
     putchar('\n');
 }
+/* Read one exact source group, in numerical source-line order even after
+   importing a backup whose records were stored in another order. */
+typedef struct { const item *record; unsigned row; } source_line;
+static int source_order(const void *a,const void *b) {
+    unsigned x=((const source_line *)a)->row,y=((const source_line *)b)->row;
+    return (x>y)-(x<y);
+}
+static void document(char *args) {
+    char *offset=strchr(args,' ');
+    long long skip;
+    const char *end;
+    if (!offset) goto invalid;
+    *offset++=0;
+    if (!key_ok(args) || strlen(args)>24 || !*offset ||
+        offset[strspn(offset,"0123456789")] || !number(offset,&skip,&end) ||
+        *end || skip<0 || skip>CAP) goto invalid;
+    source_line rows[CAP];
+    unsigned total=0,shown=0;
+    size_t suffix=strlen(args)+1;
+    for (unsigned i=0;i<data.count;++i) {
+        const item *r=&data.entries[i];
+        if (document_row(r,args))
+            rows[total++]=(source_line){r,(unsigned)strtoul(r->key+suffix,NULL,10)};
+    }
+    qsort(rows,total,sizeof rows[0],source_order);
+    for (unsigned i=(unsigned)skip;i<total && shown<8;++i,++shown)
+        printf("SOURCE [%s] %s\n",rows[i].record->key,rows[i].record->text);
+    printf("DOCUMENT PAGE [%s] offset=%lld shown=%u total=%u",args,skip,shown,total);
+    if ((unsigned)skip+shown<total) printf(" next=%u",(unsigned)skip+shown);
+    else printf(" next=end");
+    putchar('\n');
+    return;
+invalid:
+    puts("ERR document PREFIX OFFSET");
+}
 typedef struct { char s[OUT]; size_t len; int single,stop; } answer;
 static int emit(void *ctx,int32_t id,const char *p,uint32_t n) {
     (void)id;
@@ -720,7 +755,7 @@ static void help(void) {
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
-         "documents OFFSET | recall TERMS | research TERMS | QUESTION\n"
+         "documents OFFSET | document PREFIX OFFSET | recall TERMS | research TERMS | QUESTION\n"
          "recall-source PREFIX TERMS | research-source PREFIX TERMS | QUESTION\n"
          "based KEY[,KEY,KEY] QUESTION | accept | reject | help | quit");
 }
@@ -753,6 +788,7 @@ static int command(char *s) {
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
     else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"documents")) documents(arg);
+    else if (!strcmp(s,"document")) document(arg);
     else if (!strcmp(s,"recall") || !strcmp(s,"research")) recall(arg,!strcmp(s,"research"),0);
     else if (!strcmp(s,"recall-source") || !strcmp(s,"research-source")) recall(arg,!strcmp(s,"research-source"),1);
     else if (!strcmp(s,"based")) based(arg);

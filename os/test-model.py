@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as tmp:
                        "based guide_1 Where is PC17?\nresearch site pc17 | Where is PC17?\nresearch-source guide site pc17 | Where is PC17?\n"
                        "research PC170 | Where is PC170?\nreset\n"
                        "agent 17 * 23\nagent What is 29 * 37?\nreject\nreset\n"
-                       "raw Once upon a time\nraw Once upon a time\nrename-source guide manual\n"
+                       "raw Once upon a time\ndocument guide 0\nraw Once upon a time\nrename-source guide manual\n"
                        "raw Once upon a time\nraw Once upon a time\nrename-source manual manual\n"
                        "raw Once upon a time\nrecall-source guide site\nrecall-source manual site\nremove-source manual\nraw Once upon a time\nraw Once upon a time\nremove-source manual\nraw Once upon a time\nrecall-source manual site\nquit\n")
     print(run.stdout)
@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "DIRECT CALC 391" in run.stdout and "guide_2" not in run.stdout
     assert "INPUT 29 * 37\nTOOL 1073\n" in run.stdout
     assert list(map(int,re.findall(r"reused=(\d+) generated=8",run.stdout)))[-8:] == [0,4,0,4,4,0,4,4]
+    assert "DOCUMENT PAGE [guide] offset=0 shown=1 total=1 next=end" in run.stdout
     assert "UNKNOWN\nMATCH [manual_1] Site PC17 is Bonn." in run.stdout
     assert run.stdout.endswith("UNKNOWN\n")
     print("Model selected arithmetic; native operands and result verified")
