@@ -219,6 +219,18 @@ innerhalb des Dokuments; es gibt keinen Rückfall auf die globale Suche.
 
 Mit `document PREFIX OFFSET` kann der Betreiber die vollständigen Quellzeilen genau eines Dokuments in numerischer Zeilenreihenfolge in Seiten zu höchstens acht Einträgen lesen. Der Offset zählt vorhandene Zeilen, nicht Zeilennummern. `next` gibt den nächsten Offset oder `end` an; unbekannte Präfixe zeigen null Zeilen. Andere Dokumente, verschachtelte Präfixe und Notizen bleiben ausgeschlossen. Die Ausgabe verändert weder den Workspace noch den Modellkontext.
 
+Mit `recall-page OFFSET TERMS` und `recall-source-page PREFIX OFFSET TERMS`
+kann der Betreiber auch bei mehr als acht Treffern alle passenden Quellen lesen,
+global oder genau in einem Dokument. Beispielsweise liefert
+`recall-source-page guide 0 site pc17` die erste Seite und
+`recall-source-page guide 8 site pc17` die nächste. Alle Seiten behalten dieselbe
+Sortierung (kleinstes Wortfenster, bei Gleichstand Schlüssel alphabetisch), der
+Offset zählt Treffer. `MATCH PAGE` meldet die Gesamtzahl und `next` den
+nächsten Offset oder `end`, auch bei null Treffern. Nach Workspace-Änderungen
+die Suche ab Offset 0 wiederholen. Die bisherigen Recall-Befehle bleiben
+unverändert; Research verweigert weiterhin mehr als drei passende Quellen.
+Das Blättern ist rein lesend und benötigt kein Modell.
+
 ## Anwendungen und Grenzen
 
 | Funktion | Bedienung und Verhalten |

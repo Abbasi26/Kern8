@@ -451,3 +451,53 @@ with tempfile.TemporaryDirectory() as tmp:
     out=home('book',stdin=b'document guide\ndocument guide -1\ndocument guide 129\ndocument guide 0 extra\ndocument ../bad 0\n')
     assert out.count('ERR document PREFIX OFFSET')==5 and state.read_bytes()==saved
 print('Bounded exact document reading in numeric source-row order OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    backup = root/'search.k8'
+    # Deliberately unordered records, rank ties, more than two pages, exact scope.
+    rows = [(f'guide_{i}', f'Site nearby PC17 row {i}' if i % 2 else f'Site PC17 row {i}')
+            for i in range(19, 0, -1)]
+    other = [('guide_1_1', 'Site PC17 nested'), ('manual_1', 'Site PC17 manual'),
+             ('guide_04', 'Site PC17 legacy')]
+    backup.write_text("K8HOME1\n" + "".join(f'R {key} {value}\n' for key,value in rows+other) +
+                      "N guide_20 Site PC17 private\nEND\n")
+    home('book','import',backup)
+    state=root/'book/state'
+    saved=state.read_bytes()
+    expected = sorted(rows, key=lambda x: (3 if 'nearby' in x[1] else 2, x[0]))
+    out=home('book',stdin=b'recall-source-page guide 0 SITE pc17\nrecall-source-page guide 8 SITE pc17\n'
+                           b'recall-source-page guide 16 SITE pc17\nrecall-source-page guide 19 SITE pc17\n'
+                           b'recall-source-page guide 128 SITE pc17\nrecall-source-page missing 0 SITE pc17\n')
+    assert [line for line in out.splitlines() if line.startswith('MATCH ' ) and not line.startswith('MATCH PAGE ')] == [
+        f'MATCH [{key}] {value}' for key,value in expected], out
+    assert [line for line in out.splitlines() if line.startswith('MATCH PAGE ')] == [
+        'MATCH PAGE offset=0 shown=8 total=19 next=8',
+        'MATCH PAGE offset=8 shown=8 total=19 next=16',
+        'MATCH PAGE offset=16 shown=3 total=19 next=end',
+        'MATCH PAGE offset=19 shown=0 total=19 next=end',
+        'MATCH PAGE offset=128 shown=0 total=19 next=end',
+        'MATCH PAGE offset=0 shown=0 total=0 next=end'], out
+    assert not any(word in out for word in ('nested','manual','legacy','private'))
+    out=home('book',stdin=b'recall-page 0 site pc17\nrecall-page 8 site pc17\nrecall-page 16 site pc17\n')
+    all_expected=sorted(rows+other, key=lambda x:(3 if 'nearby' in x[1] else 2,x[0]))
+    assert [line for line in out.splitlines() if line.startswith('MATCH [')] == [
+        f'MATCH [{key}] {value}' for key,value in all_expected],out
+    assert 'MATCH PAGE offset=16 shown=6 total=22 next=end' in out and 'private' not in out
+    out=home('book',stdin=b'recall-source guide site pc17\nresearch-source guide site pc17 | Where?\n')
+    assert [line for line in out.splitlines() if line.startswith('MATCH [')]==[
+        f'MATCH [{key}] {value}' for key,value in expected[:8]]
+    assert 'MATCHES shown=8 total=19' in out and 'ERR 19 matching sources' in out
+    out=home('book',stdin=b'recall-page\nrecall-page -1 site\nrecall-page 129 site\nrecall-page 0x site\n'
+                          b'recall-page 0\nrecall-page 0 !\nrecall-source-page ../bad 0 site\n'
+                          b'recall-source-page guide 9999999999999999999999999 site\n')
+    assert out.count('ERR ')==8 and 'MATCH [' not in out and state.read_bytes()==saved
+    # Maximum 128 matches: the final insertion must not overrun bounded arrays.
+    full=root/'full.k8'
+    full.write_text("K8HOME1\n"+"".join(f'R source_{i:03d} Site PC17\n' for i in range(127,-1,-1))+"END\n")
+    home('full','import',full)
+    out=home('full',stdin=b'recall-page 120 site pc17\nrecall-page 128 site pc17\n')
+    assert 'MATCH PAGE offset=120 shown=8 total=128 next=end' in out
+    assert [line for line in out.splitlines() if line.startswith('MATCH [')]==[
+        f'MATCH [source_{i:03d}] Site PC17' for i in range(120,128)]
+print('Bounded global and scoped search pagination, stable ranking, full capacity and no mutations OK')
