@@ -337,6 +337,20 @@ static void query(const char *op,const char *arg,char *out) {
     }
     if (!used) strcpy(out,"(empty)");
 }
+/* Operator-only task totals, using the same literal filter as browse. */
+static void progress(const char *term) {
+    unsigned open=0,done=0;
+    for (unsigned i=0;i<data.count;++i) {
+        const item *r=&data.entries[i];
+        if (*term && !strstr(r->key,term) && !strstr(r->text,term)) continue;
+        if (r->kind=='T') ++open;
+        else if (r->kind=='D') ++done;
+    }
+    printf("PROGRESS total=%u open=%u done=%u percent=",open+done,open,done);
+    if (open+done) printf("%u",100U*done/(open+done));
+    else printf("n/a");
+    putchar('\n');
+}
 /* Operator-only bounded paging, separate from the model's tool vocabulary.
    Count all matches, then show at most eight complete records. */
 static void browse(char *args) {
@@ -350,6 +364,7 @@ static void browse(char *args) {
     if (!strcmp(args,"all")) kinds="NTDPR";
     else if (!strcmp(args,"notes")) kinds="N";
     else if (!strcmp(args,"pins")) kinds="P";
+    else if (!strcmp(args,"tasks")) kinds="TD";
     else if (!strcmp(args,"todo")) kinds="T";
     else if (!strcmp(args,"done")) kinds="D";
     else if (!strcmp(args,"sources")) kinds="R";
@@ -810,7 +825,7 @@ static void help(void) {
          "rename OLD NEW | rename-source OLD NEW | remove-source PREFIX | promote KEY | unpin KEY\n"
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
-         "browse all|notes|pins|todo|done|sources OFFSET [TEXT]\n"
+         "progress [TEXT] | browse all|notes|pins|tasks|todo|done|sources OFFSET [TEXT]\n"
          "documents OFFSET | document PREFIX OFFSET | document-around KEY RADIUS\n"
          "recall TERMS | research TERMS | QUESTION\n"
          "recall-source PREFIX TERMS | research-source PREFIX TERMS | QUESTION\n"
@@ -844,6 +859,7 @@ static int command(char *s) {
     } else if ((!strcmp(s,"find") || !strcmp(s,"get")) && *arg) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
+    else if (!strcmp(s,"progress")) progress(arg);
     else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"documents")) documents(arg);
     else if (!strcmp(s,"document")) document(arg);

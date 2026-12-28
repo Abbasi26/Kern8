@@ -321,7 +321,7 @@ abruptem Stromausfall oder Funktion auf physischen USB-Medien.
 ### Arbeitsbereich gezielt durchsuchen
 
 `browse KIND OFFSET [TEXT]` zeigt bis zu acht vollständige Einträge
-mit dem Gesamtumfang aller Treffer. KIND ist `all`, `notes`, `pins`,
+mit dem Gesamtumfang aller Treffer. KIND ist `all`, `notes`, `pins`, `tasks` (alle Aufgaben),
 `todo` (offene Aufgaben), `done` oder `sources`. Start bei OFFSET 0,
 anschließend den Wert aus `PAGE ... next=...` verwenden, bis `next=end`.
 Optionaler TEXT ist eine exakte, groß-/kleinschreibungsabhängige
@@ -336,3 +336,23 @@ browse todo 0
 Nur der Betreiber kann diese Seitenansicht aufrufen; das Modell erhält
 keinen neuen Werkzeugzugang. Die Suche verändert keine Daten. Nach einer
 Änderung des Arbeitsbereichs erneut mit OFFSET 0 beginnen.
+
+### Fortschritt von Aufgaben prüfen
+
+`progress [TEXT]` zählt alle offenen und erledigten Aufgaben, auch wenn
+`tasks` wegen langer Inhalte nur einen Teil ausgeben kann. Der optionale
+Filter ist dieselbe exakte, groß-/kleinschreibungsabhängige Teilzeichenfolge
+in Schlüssel oder Text wie bei `browse tasks OFFSET [TEXT]`. Notizen,
+Pins und importierte Quellen zählen nicht. `percent` ist der ganzzahlig
+abgerundete Anteil erledigter Aufgaben; bei null Treffern steht `n/a`.
+
+~~~text
+progress
+progress PC17
+browse tasks 0 PC17
+~~~
+
+Die kombinierten Seiten zeigen offene und erledigte Aufgaben in derselben
+Speicherreihenfolge wie bisher. Nach einer Änderung wieder bei Offset 0
+beginnen. Beide Befehle sind rein lesend, benötigen kein Modell und
+ändern weder den Gesprächsverlauf noch den KV-Cache.
