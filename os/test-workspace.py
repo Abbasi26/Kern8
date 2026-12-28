@@ -410,3 +410,24 @@ with tempfile.TemporaryDirectory() as tmp:
     home("work", "ingest", doc, "single")
     assert "R single_1 one" in home("work", stdin=b"get single_1\n")
 print("Document final line import, strict bounds and atomic replacement OK")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    doc = root/'windows.txt'
+    doc.write_bytes(b'\xef\xbb\xbfSite Bonn\r\n\r\nlast')
+    home('book','ingest',doc,'manual')
+    assert 'R manual_1 Site Bonn\n' in (root/'book/state').read_text()
+    assert 'R manual_3 last\n' in (root/'book/state').read_text()
+    doc.write_bytes(b'\xef\xbb\xbf'+b'x'*512+b'\r\n')
+    home('book','replace-source',doc,'manual')
+    assert 'R manual_1 '+ 'x'*512+'\n' in (root/'book/state').read_text()
+    state=root/'book/state'
+    saved=state.read_bytes()
+    for payload in (b'\xef\xbb\xbf', b'\xef\xbb\xbf\r\n', b'\xef\xbb\xbf'+b'x'*513, b'\xef\xbb\xbf\x00'):
+        doc.write_bytes(payload)
+        home('book','replace-source',doc,'manual',status=2)
+        assert state.read_bytes()==saved
+    doc.write_bytes(b'\xef\xbb\xbf\r\nSite Berlin')
+    home('book','replace-source',doc,'manual')
+    assert 'R manual_2 Site Berlin\n' in (root/'book/state').read_text()
+print('UTF-8 BOM document import and atomic replacement OK')
