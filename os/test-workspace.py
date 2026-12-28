@@ -576,3 +576,40 @@ with tempfile.TemporaryDirectory() as tmp:
     assert out.count('CAPACITY used=128 limit=128 free=0 notes=0 pins=0 open=0 done=0 source_lines=128')==2
     assert 'ERR command or storage' in out
 print('Shared capacity, source-line accounting, lifecycle, full limit and privacy OK')
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    doc=root/'guide.txt'
+    doc.write_bytes(b'\xef\xbb\xbfFirst\r\n\r\nThird')
+    home('missing','plan-ingest',doc,'guide',status=2)
+    assert not (root/'missing').exists()
+    home('book',stdin=b'note private confidential\nsnapshot\n')
+    state=root/'book/state'
+    snapshot=root/'book/snapshot'
+    before=(state.read_bytes(),snapshot.read_bytes(),sorted(state.parent.iterdir()))
+    out=home('book','plan-ingest',doc,'guide')
+    assert out=='INGEST PLAN mode=new remove=0 add=2 used=3 limit=128 free=125\n'
+    assert before==(state.read_bytes(),snapshot.read_bytes(),sorted(state.parent.iterdir()))
+    home('book','plan-replace-source',doc,'guide',status=2)
+    home('book','ingest',doc,'guide')
+    saved=state.read_bytes()
+    home('book','plan-ingest',doc,'guide',status=2)
+    doc.write_text('Replacement\n')
+    assert home('book','plan-replace-source',doc,'guide')=='INGEST PLAN mode=replace remove=2 add=1 used=2 limit=128 free=126\n'
+    assert saved==state.read_bytes() and snapshot.read_bytes()==before[1]
+    home('book','replace-source',doc,'guide')
+    assert 'used=2/' in home('book',stdin=b'status\n')
+    home('book',stdin=b'note other_1 conflict\n')
+    saved=state.read_bytes()
+    home('book','plan-ingest',doc,'other',status=2)
+    doc.write_bytes(b'bad\0line')
+    home('book','plan-replace-source',doc,'guide',status=2)
+    assert state.read_bytes()==saved
+    doc.write_text('x\n'*128)
+    home('book','plan-ingest',doc,'full',status=2)
+    assert state.read_bytes()==saved
+    doc.write_text('x\n'*125)
+    assert home('book','plan-ingest',doc,'full')=='INGEST PLAN mode=new remove=0 add=125 used=128 limit=128 free=0\n'
+    assert state.read_bytes()==saved
+print('Read-only exact ingest and replacement planning, capacity and conflicts OK')
