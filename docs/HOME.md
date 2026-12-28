@@ -356,3 +356,23 @@ Die kombinierten Seiten zeigen offene und erledigte Aufgaben in derselben
 Speicherreihenfolge wie bisher. Nach einer Änderung wieder bei Offset 0
 beginnen. Beide Befehle sind rein lesend, benötigen kein Modell und
 ändern weder den Gesprächsverlauf noch den KV-Cache.
+
+### Kapazität des Arbeitsbereichs prüfen
+
+`capacity` zeigt die gemeinsam genutzten 128 Plätze, freie Plätze sowie
+die Anzahl an Notizen, Pins, offenen und erledigten Aufgaben und
+gespeicherten Quellzeilen. Jede gespeicherte Quellzeile belegt einen
+Platz (auch aus älteren Importen), nicht ein Platz pro Dokument.
+Beispielsweise passt ein Dokument mit 20 nichtleeren Zeilen nur bei
+mindestens 20 freien Plätzen hinein; Schlüsselkonflikte und weitere
+Importgrenzen werden unverändert geprüft.
+
+~~~text
+capacity
+CAPACITY used=4 limit=128 free=124 notes=1 pins=1 open=0 done=1 source_lines=1
+~~~
+
+Die rein lesende Betreiberansicht zeigt keine Inhalte, verwendet kein
+Modell und ändert weder Arbeitsbereich noch KV-Cache. Der Wert beschreibt
+Datensätze im aktuellen Arbeitsbereich, nicht RAM, VRAM oder freien
+Festplattenspeicher.

@@ -271,7 +271,7 @@ def check_cold_home(direct, boot, fixture):
             mount + ' && mount -t vfat -o rw,nosuid,nodev,noexec /dev/vdb /backup',
             "printf 'note device PC17\\npin site Bonn\\ntask audit Inspect\\ndone audit\\nquit\\n' | kern8-home cold",
             "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault ingest cold /tmp/guide.txt guide",
-            "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\ndocument-around manual_1 2\\nprogress\\nbrowse tasks 0\\nrecall-page 0 site pc17\\nrecall-source-page manual 0 site pc17\\nrecall-source-page guide 0 site pc17\\nquit\\n' | kern8-home cold",
+            "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\ndocument-around manual_1 2\\ncapacity\\nprogress\\nbrowse tasks 0\\nrecall-page 0 site pc17\\nrecall-source-page manual 0 site pc17\\nrecall-source-page guide 0 site pc17\\nquit\\n' | kern8-home cold",
             "kern8-vault ingest cold /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home cold",
             'kern8-vault export cold /backup/work.k8',
@@ -283,6 +283,7 @@ def check_cold_home(direct, boot, fixture):
                 'DOCUMENT [manual] lines=1 first=1 last=1' not in export_log or
                 'DOCUMENT AROUND [manual_1] first=1 last=3 shown=1' not in export_log or
                 'PROGRESS total=1 open=0 done=1 percent=100' not in export_log or
+                'CAPACITY used=4 limit=128 free=124 notes=1 pins=1 open=0 done=1 source_lines=1' not in export_log or
                 'SOURCE [manual_1] Site PC17 is Bonn.' not in export_log or 'UNKNOWN' not in export_log or
                 export_log.count('MATCH PAGE offset=0 shown=1 total=1 next=end') != 2 or
                 'MATCH PAGE offset=0 shown=0 total=0 next=end' not in export_log):
@@ -303,7 +304,7 @@ def check_cold_home(direct, boot, fixture):
             'test ! -e /run/home/cold',
             f'kern8-vault import cold /backup/work.k8 {digest}',
             f'! kern8-vault import cold /backup/work.k8 {digest}',
-            f"printf 'list\\nstatus\\nraw Once upon a time\\nquit\\n' | kern8-home --q4 cold /models/tiny.gguf {model_sha}",
+            f"printf 'list\\ncapacity\\nstatus\\nraw Once upon a time\\nquit\\n' | kern8-home --q4 cold /models/tiny.gguf {model_sha}",
             'umount /backup && umount /models'], 'on')
         expected = {'K8_COLD_EMPTY_RAM',
                     'N device PC17 | P site Bonn | D audit Inspect | R manual_1 Site PC17 is Bonn.'}
@@ -349,7 +350,7 @@ def check_cold_home(direct, boot, fixture):
             '(cd /store/workspaces && ! kern8-store detach desk_7)',
             "printf 'note device PC17\\npin site Bonn\\ntask todo Verify\\nsnapshot\\ndone todo\\nquit\\n' | kern8-home --store desk_7 desk",
             "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault --store desk_7 ingest desk /tmp/guide.txt guide",
-            "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\ndocument-around manual_1 2\\nprogress\\nbrowse tasks 0\\nrecall-page 0 site pc17\\nrecall-source-page manual 0 site pc17\\nrecall-source-page guide 0 site pc17\\nquit\\n' | kern8-home --store desk_7 desk",
+            "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\ndocument-around manual_1 2\\ncapacity\\nprogress\\nbrowse tasks 0\\nrecall-page 0 site pc17\\nrecall-source-page manual 0 site pc17\\nrecall-source-page guide 0 site pc17\\nquit\\n' | kern8-home --store desk_7 desk",
             "kern8-vault --store desk_7 ingest desk /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home --store desk_7 desk",
             '! kern8-vault --store desk_7 export desk /store/workspaces/bad.k8',
@@ -362,6 +363,7 @@ def check_cold_home(direct, boot, fixture):
                 'DOCUMENT [manual] lines=1 first=1 last=1' not in saved or
                 'DOCUMENT AROUND [manual_1] first=1 last=3 shown=1' not in saved or
                 'PROGRESS total=1 open=0 done=1 percent=100' not in saved or
+                'CAPACITY used=4 limit=128 free=124 notes=1 pins=1 open=0 done=1 source_lines=1' not in saved or
                 'SOURCE [manual_1] Site PC17 is Bonn.' not in saved or 'UNKNOWN' not in saved or
                 saved.count('MATCH PAGE offset=0 shown=1 total=1 next=end') != 2 or
                 'MATCH PAGE offset=0 shown=0 total=0 next=end' not in saved or
@@ -380,11 +382,12 @@ def check_cold_home(direct, boot, fixture):
             attach,
             "printf 'tasks\\nrestore\\ntasks\\nquit\\n' | kern8-home --store desk_7 interrupted",
             f'! kern8-home --store desk_7 --q4 desk /models/tiny.gguf {"0"*64} </dev/null',
-            f"printf 'list\\nstatus\\nraw Once upon a time\\nrestore\\ntasks\\nquit\\n' | kern8-home --store desk_7 --q4 desk /models/tiny.gguf {model_sha}",
+            f"printf 'list\\ncapacity\\nstatus\\nraw Once upon a time\\nrestore\\ntasks\\nquit\\n' | kern8-home --store desk_7 --q4 desk /models/tiny.gguf {model_sha}",
             'test ! -e /run/home/desk && kern8-store detach desk_7 && umount /models'], 'off', store)
         if (not {'N device PC17 | P site Bonn | D todo Verify | R manual_1 Site PC17 is Bonn.',
                  'T todo Verify', 'Model SHA256 mismatch', 'Home store detached: desk_7',
-                 'D check First', 'T check First'} <= set(reopened)
+                 'D check First', 'T check First',
+                 'CAPACITY used=4 limit=128 free=124 notes=1 pins=1 open=0 done=1 source_lines=1'} <= set(reopened)
                 or not any(line.startswith('HOME used=4/128 model=loaded ') and ' kv=3 ' in line for line in reopened)
                 or not any(line.startswith('USAGE prompt=5 reused=0 generated=8 ') for line in reopened)
                 or media_digest(model) != model_before):
