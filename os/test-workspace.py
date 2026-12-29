@@ -631,3 +631,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not home('audit',root/'link',status=2)
     assert not home('audit','backup.k8',status=2)
 print('Read-only backup audit, strict parser and private metadata OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    backup = root/'backup.k8'
+    original = b'K8HOME1\nN unchanged exact\nR new_1 confidential\nP change same text\nN text revised\nEND\n'
+    backup.write_bytes(original)
+    assert not home('missing','compare',backup,status=2)
+    assert not (root/'missing').exists()
+    home('book',stdin=b'note unchanged exact\nnote change same text\nnote text old\ntask gone Delete\nsnapshot\n')
+    state=root/'book/state'
+    snapshot=root/'book/snapshot'
+    before=(state.read_bytes(),snapshot.read_bytes(),sorted(state.parent.iterdir()))
+    assert home('book','compare',backup)=='BACKUP COMPARE current=4 backup=4 added=1 removed=1 changed=2 identical=1\n'
+    assert before==(state.read_bytes(),snapshot.read_bytes(),sorted(state.parent.iterdir()))
+    assert backup.read_bytes()==original
+    home('copy','import',backup)
+    assert home('copy','compare',backup)=='BACKUP COMPARE current=4 backup=4 added=0 removed=0 changed=0 identical=4\n'
+    backup.write_bytes(original[:-1])
+    assert not home('book','compare',backup,status=2)
+    assert before==(state.read_bytes(),snapshot.read_bytes(),sorted(state.parent.iterdir()))
+    backup.write_bytes(original)
+    fd=os.open(state.parent,os.O_RDONLY)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        assert not home('book','compare',backup,status=2)
+    finally:
+        os.close(fd)
+print('Read-only backup comparison, type and text changes, privacy and no writes OK')

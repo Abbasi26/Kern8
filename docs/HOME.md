@@ -412,3 +412,18 @@ wird erneut geprüft; die Vorschau ist keine Reservierung oder Authentizitätsga
 
 Nativ unter Linux prüft `k8home audit /absoluter/pfad.k8` dieselbe Struktur
 ohne Hashprüfung; für den Hash-gebundenen Ablauf den Vault-Befehl verwenden.
+
+### Sicherung mit vorhandenem Workspace vergleichen
+
+```sh
+kern8-vault compare projekt /backup/projekt.k8 HIER_DEN_SHA256_EINSETZEN
+kern8-vault --store schreibtisch compare projekt /backup/projekt.k8 HIER_DEN_SHA256_EINSETZEN
+```
+
+Der Operator vergleicht eine Hash-geprüfte private Kopie mit dem geladenen
+Zustand eines vorhandenen, exklusiv gesperrten Workspace. `added` bedeutet nur
+in der Sicherung, `removed` nur im aktuellen Workspace, `changed` gleicher
+Schlüssel, aber anderer Typ oder Inhalt; `identical` stimmt exakt überein.
+Es werden weder Schlüssel noch Inhalte ausgegeben oder Daten geschrieben;
+die Vorschau ist keine Reservierung und bietet keine automatische Zusammenführung.
+Nativ prüft `k8home projekt compare /absoluter/pfad.k8` die Struktur ohne Hashprüfung.

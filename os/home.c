@@ -925,7 +925,8 @@ int main(int argc,char **argv) {
     umask(077);
     int recovery=argc==4 && !strcmp(argv[2],"recover");
     int exporting=argc==4 && !strcmp(argv[2],"export");
-    if (!recovery && !exporting && !plan) {
+    int comparing=argc==4 && !strcmp(argv[2],"compare");
+    if (!recovery && !exporting && !plan && !comparing) {
         if (!mkdir(argv[1],0700)) sync_directory(open(".",O_RDONLY|O_DIRECTORY));
         else if (errno!=EEXIST) return 2;
     }
@@ -935,6 +936,26 @@ int main(int argc,char **argv) {
         fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
     }
     if (argc==5) return ingest(argv[3],argv[4],!strcmp(argv[2],"replace-source") || !strcmp(argv[2],"plan-replace-source"),plan);
+    if (comparing) {
+        book backup={0};
+        if (argv[3][0]!='/' || !load_book(argv[3],&backup,0) || !backup.count) {
+            fputs("Invalid workspace backup\n",stderr);
+            return 2;
+        }
+        unsigned added=0,removed=0,changed=0,identical=0;
+        for (unsigned i=0;i<backup.count;++i) {
+            const item *r=&backup.entries[i];
+            int old=lookup(&data,r->key);
+            if (old<0) ++added;
+            else if (data.entries[old].kind!=r->kind || strcmp(data.entries[old].text,r->text)) ++changed;
+            else ++identical;
+        }
+        for (unsigned i=0;i<data.count;++i)
+            if (lookup(&backup,data.entries[i].key)<0) ++removed;
+        printf("BACKUP COMPARE current=%u backup=%u added=%u removed=%u changed=%u identical=%u\n",
+               data.count,backup.count,added,removed,changed,identical);
+        return 0;
+    }
     if (exporting || recovery) return export_book(argv[3],&data);
     if (argc==4 && !strcmp(argv[2],"import")) {
         if (argv[3][0]!='/' || data.count || !load_book(argv[3],&data,0) ||
