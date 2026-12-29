@@ -272,6 +272,10 @@ def check_cold_home(direct, boot, fixture):
             "printf 'note device PC17\\npin site Bonn\\ntask audit Inspect\\ndone audit\\nquit\\n' | kern8-home cold",
             "printf '\\357\\273\\277Site PC17 is Bonn.' > /tmp/guide.txt && kern8-vault plan-ingest cold /tmp/guide.txt guide && kern8-vault ingest cold /tmp/guide.txt guide",
             "printf 'rename-source guide manual\\ndocuments 0\\ndocument manual 0\\ndocument-around manual_1 2\\ncapacity\\nprogress\\nbrowse tasks 0\\nrecall-page 0 site pc17\\nrecall-source-page manual 0 site pc17\\nrecall-source-page guide 0 site pc17\\nquit\\n' | kern8-home cold",
+            "printf 'quit\\n' | kern8-home batch",
+            "printf '\\357\\273\\277verify Inspect logs\\r\\nreview Check patch' > /tmp/tasks.txt && kern8-vault plan-tasks batch /tmp/tasks.txt && kern8-vault ingest-tasks batch /tmp/tasks.txt",
+            '! kern8-vault ingest-tasks batch /tmp/tasks.txt',
+            "printf 'progress\\nquit\\n' | kern8-home batch",
             "kern8-vault ingest cold /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home cold",
             'kern8-vault export cold /backup/work.k8',
@@ -281,6 +285,9 @@ def check_cold_home(direct, boot, fixture):
                   if (m := re.fullmatch(r'([0-9a-f]{64})  /backup/work\.k8', line))]
         if (len(hashes) != 1 or media_digest(backup) == backup_before or
                 'INGEST PLAN mode=new remove=0 add=1 used=4 limit=128 free=124' not in export_log or
+                'TASK PLAN add=2 used=2 limit=128 free=126' not in export_log or
+                'Imported 2 open tasks' not in export_log or
+                'PROGRESS total=2 open=2 done=0 percent=0' not in export_log or
                 'DOCUMENT [manual] lines=1 first=1 last=1' not in export_log or
                 'DOCUMENT AROUND [manual_1] first=1 last=3 shown=1' not in export_log or
                 'PROGRESS total=1 open=0 done=1 percent=100' not in export_log or

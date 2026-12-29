@@ -659,3 +659,36 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         os.close(fd)
 print('Read-only backup comparison, type and text changes, privacy and no writes OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    tasks=root/'tasks.txt'
+    tasks.write_bytes(b'\xef\xbb\xbfverify Inspect logs\r\n\r\nreview Check patch')
+    home('missing','plan-tasks',tasks,status=2)
+    home('missing','ingest-tasks',tasks,status=2)
+    assert not (root/'missing').exists()
+    home('project',stdin=b'note private Keep me\nsnapshot\n')
+    state=root/'project/state'
+    snapshot=root/'project/snapshot'
+    before=(state.read_bytes(),snapshot.read_bytes(),sorted(state.parent.iterdir()))
+    assert home('project','plan-tasks',tasks)=='TASK PLAN add=2 used=3 limit=128 free=125\n'
+    assert before==(state.read_bytes(),snapshot.read_bytes(),sorted(state.parent.iterdir()))
+    assert home('project','ingest-tasks',tasks)=='Imported 2 open tasks\n'
+    assert 'T verify Inspect logs | T review Check patch' in home('project',stdin=b'tasks\n')
+    assert snapshot.read_bytes()==before[1]
+    saved=state.read_bytes()
+    for bad in (b'fresh First\nverify Duplicate\n',b'fresh First\nfresh Twice\n',
+                b'fresh First\nmalformed',b'fresh First\nnext Bad\0text',b'fresh First\nprivate Existing note',
+                b'fresh '+b'x'*513, b'fresh value\r', b'\n', b'x'*65537):
+        tasks.write_bytes(bad)
+        home('project','plan-tasks',tasks,status=2)
+        home('project','ingest-tasks',tasks,status=2)
+        assert state.read_bytes()==saved and snapshot.read_bytes()==before[1]
+    tasks.write_text(''.join(f'x{i} task\n' for i in range(126)))
+    home('project','ingest-tasks',tasks,status=2)
+    assert state.read_bytes()==saved
+    tasks.write_text(''.join(f'x{i} task\n' for i in range(125)))
+    assert home('project','plan-tasks',tasks)=='TASK PLAN add=125 used=128 limit=128 free=0\n'
+    home('project','ingest-tasks',tasks)
+    assert 'used=128/128' in home('project',stdin=b'status\n')
+print('Atomic task-list import and planning, capacity and conflicts OK')

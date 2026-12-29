@@ -427,3 +427,32 @@ Schlüssel, aber anderer Typ oder Inhalt; `identical` stimmt exakt überein.
 Es werden weder Schlüssel noch Inhalte ausgegeben oder Daten geschrieben;
 die Vorschau ist keine Reservierung und bietet keine automatische Zusammenführung.
 Nativ prüft `k8home projekt compare /absoluter/pfad.k8` die Struktur ohne Hashprüfung.
+
+### Aufgaben aus einer Arbeitsliste importieren
+
+Eine vorhandene Home-Arbeitsfläche kann der Operator mit einer UTF-8-Textdatei
+befüllen, ohne jede Aufgabe separat im Dialog anzulegen. Format: pro nichtleerer
+Zeile ein eindeutiger Schlüssel, ein Leerzeichen und der Aufgabentext. LF/CRLF,
+optional BOM am Dateianfang und eine letzte Zeile ohne Zeilenumbruch sind
+zulässig. Höchstens 64 KiB und insgesamt 128 Datensätze im Workspace;
+ungültige Zeilen, bestehende/doppelte Schlüssel und Platzmangel verwerfen den
+gesamten Import (auch wenn davor gültige Zeilen stehen).
+
+```text
+verify Inspect logs
+review Check patch
+```
+
+```sh
+kern8-vault plan-tasks projekt /models/tasks.txt
+kern8-vault ingest-tasks projekt /models/tasks.txt
+# Nativ: k8home projekt plan-tasks /absoluter/pfad/tasks.txt
+# Nativ: k8home projekt ingest-tasks /absoluter/pfad/tasks.txt
+# Persistenter Speicher: kern8-vault --store schreibtisch ingest-tasks projekt /models/tasks.txt
+```
+
+Die Planung meldet nur Datensatzanzahl und freien Platz und verändert nichts.
+Der Import legt alle Aufgaben als offen in einem atomaren Schreibvorgang an.
+Bestehende Einträge und ein vorheriger Snapshot bleiben unverändert. Die
+Planung reserviert keinen Platz; die Datei wird beim Import neu validiert.
+Nur für Betreiber, nicht als Modellwerkzeug verfügbar.
