@@ -212,6 +212,48 @@ static int ingest(const char *path,const char *prefix,int replace,int plan) {
     else printf("Imported %u source lines\n",next.count-retained);
     return 0;
 }
+
+/* Operator-only task lists use explicit keys, not model-generated commands.
+   Validate the whole file before one atomic state publication. */
+static int ingest_tasks(const char *path,int plan) {
+    if (*path!='/') return 2;
+    int fd=open(path,O_NOFOLLOW|O_NONBLOCK|O_RDONLY);
+    if (fd<0) return 2;
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_size>65536) {
+        close(fd);return 2;
+    }
+    FILE *f=fdopen(fd,"r");
+    if (!f) {close(fd);return 2;}
+    book next=data;
+    char buf[KEY+VALUE+6];
+    size_t remaining=65536;
+    unsigned row=0;
+    int rc;
+    while ((rc=line(f,buf,sizeof buf,&remaining))==1) {
+        char *value=buf;
+        if (++row==1 && !strncmp(buf,"\xef\xbb\xbf",3)) value+=3;
+        if (!*value) continue;
+        char *sep=strchr(value,' ');
+        if (!sep) {rc=-1;break;}
+        *sep++=0;
+        if (!insert(&next,'T',value,sep)) {rc=-1;break;}
+    }
+    fclose(f);
+    if (rc || next.count==data.count) {
+        fputs("Invalid, conflicting or oversized task list\n",stderr);
+        return 2;
+    }
+    if (plan) {
+        printf("TASK PLAN add=%u used=%u limit=%u free=%u\n",
+               next.count-data.count,next.count,(unsigned)CAP,(unsigned)CAP-next.count);
+        return 0;
+    }
+    if (!save("state",&next)) return 2;
+    printf("Imported %u open tasks\n",next.count-data.count);
+    return 0;
+}
+
 #endif
 /* Committed workspace mutations invalidate earlier answers and their KV
    prefix, including model proposals accepted by the operator. */
@@ -926,7 +968,8 @@ int main(int argc,char **argv) {
     int recovery=argc==4 && !strcmp(argv[2],"recover");
     int exporting=argc==4 && !strcmp(argv[2],"export");
     int comparing=argc==4 && !strcmp(argv[2],"compare");
-    if (!recovery && !exporting && !plan && !comparing) {
+    int task_batch=argc==4 && (!strcmp(argv[2],"ingest-tasks") || !strcmp(argv[2],"plan-tasks"));
+    if (!recovery && !exporting && !plan && !comparing && !task_batch) {
         if (!mkdir(argv[1],0700)) sync_directory(open(".",O_RDONLY|O_DIRECTORY));
         else if (errno!=EEXIST) return 2;
     }
@@ -936,6 +979,7 @@ int main(int argc,char **argv) {
         fputs("Workspace unavailable, busy or corrupt\n",stderr);return 2;
     }
     if (argc==5) return ingest(argv[3],argv[4],!strcmp(argv[2],"replace-source") || !strcmp(argv[2],"plan-replace-source"),plan);
+    if (task_batch) return ingest_tasks(argv[3],!strcmp(argv[2],"plan-tasks"));
     if (comparing) {
         book backup={0};
         if (argv[3][0]!='/' || !load_book(argv[3],&backup,0) || !backup.count) {
