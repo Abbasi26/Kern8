@@ -3,7 +3,7 @@
 set -eu
 umask 077
 usage() {
-  echo 'Usage: kern8-vault audit /path/data.k8 SHA256 | kern8-vault [--store ID] export|recover SPACE /path/new.k8 | import EMPTY_SPACE /path/data.k8 SHA256 | ingest|replace-source|plan-ingest|plan-replace-source SPACE /path/source.txt PREFIX' >&2
+  echo 'Usage: kern8-vault audit /path/data.k8 SHA256 | kern8-vault [--store ID] export|recover SPACE /path/new.k8 | import EMPTY_SPACE /path/data.k8 SHA256 | compare SPACE /path/data.k8 SHA256 | ingest|replace-source|plan-ingest|plan-replace-source SPACE /path/source.txt PREFIX' >&2
   exit 2
 }
 [ "$#" -ge 3 ] || usage
@@ -32,7 +32,7 @@ case "$1" in
     [ "$#" = 3 ] && [ -d "$space" ] || usage
     /bin/k8home "$space" "$1" "$path"
     sha256sum "$path" ;;
-  import|audit)
+  import|audit|compare)
     [ "$1" = audit ] || [ "$#" = 4 ] || usage
     [ -f "$path" ] || usage
     case "$expected" in *[!0-9a-f]*) usage;; esac
@@ -45,6 +45,6 @@ case "$1" in
     hash=$(sha256sum "$tmp")
     [ "${hash%% *}" = "$expected" ] || { echo 'Workspace SHA256 mismatch' >&2; exit 3; }
     if [ "$1" = audit ]; then /bin/k8home audit "$tmp"
-    else /bin/k8home "$space" import "$tmp"; fi ;;
+    else /bin/k8home "$space" "$1" "$tmp"; fi ;;
   *) usage ;;
 esac
