@@ -166,10 +166,14 @@ printf '%s\n' "$scoped_model" | grep -Fx 'SOURCE [s_1] Bonn'
 printf '%s\n' "$scoped_model" | grep -Eq '^USAGE prompt=|^ERR truncated line$'
 if printf '%s\n' "$scoped_model" | grep -Eq 'SOURCE \[s_2\]|EXTRACT \[s_2\]'; then exit 1; fi
 echo 'KERN8 HOME MULTI SOURCE PASS'
-small=$(printf 'status\nraw Once upon a time\nraw Once upon a time\nquit\n' |
+small=$(printf 'status\nraw Once upon a time\nbudget A different prompt\nbudget Once upon a time\ncomplete 124 Once upon a time\ncomplete 016 Once upon a time\ncomplete 16 Once upon a time\nraw Once upon a time\nquit\n' |
         kern8-home --ctx 128 --q4 smaller /fixture/tiny.gguf "$expected")
 printf '%s\n' "$small"
 printf '%s\n' "$small" | grep -q 'model=loaded ctx=128 kv=3 '
+printf '%s\n' "$small" | grep -Fx 'BUDGET prompt=5 context=128 remaining=123 completion_max=123'
+printf '%s\n' "$small" | grep -Fx 'ERR inference 3'
+printf '%s\n' "$small" | grep -Fx 'ERR complete LIMIT TEXT (1-256)'
+printf '%s\n' "$small" | grep -q '^USAGE prompt=5 reused=4 generated=16 '
 printf '%s\n' "$small" | grep -q '^USAGE prompt=5 reused=4 generated=8 '
 for invalid in 0 0128 127 2049 +128; do
   if kern8-home --ctx "$invalid" smaller /fixture/tiny.gguf "$expected" </dev/null; then exit 1; fi

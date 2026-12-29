@@ -43,12 +43,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run.stdout.endswith("UNKNOWN\n")
     # The same pinned model must use fewer KV bytes under a smaller context.
     small = sp.run(cmd,env=dict(env,K8_HOME_CTX="256"),cwd=tmp,text=True,capture_output=True,
-                   timeout=120,check=True,input="status\nraw Once upon a time\nraw Once upon a time\nquit\n")
+                   timeout=120,check=True,input="status\nraw Once upon a time\nbudget A different prompt\nbudget Once upon a time\n"
+                         "complete 252 Once upon a time\ncomplete 016 Once upon a time\ncomplete +16 Once upon a time\n"
+                         "complete 0 Once upon a time\ncomplete 257 Once upon a time\ncomplete 16\n"
+                         "complete 999999999999999999999 Once upon a time\nbudget\n"
+                         "complete 16 Once upon a time\nraw Once upon a time\nquit\n")
     print(small.stdout)
     assert "model=loaded ctx=256 kv=3 " in small.stdout
     kv_bytes = int(re.search(r"kv_bytes=(\d+)",small.stdout)[1])
     assert 0 < kv_bytes < 19126272
-    assert "USAGE prompt=5 reused=4 generated=8" in small.stdout
+    assert "BUDGET prompt=4 context=256 remaining=252 completion_max=252" in small.stdout
+    assert "BUDGET prompt=5 context=256 remaining=251 completion_max=251" in small.stdout
+    assert small.stdout.count("ERR inference 3\n")==1
+    assert small.stdout.count("ERR complete LIMIT TEXT (1-256)\n")==6
+    assert "ERR budget TEXT\n" in small.stdout
+    assert re.findall(r"USAGE prompt=(\d+) reused=(\d+) generated=(\d+)",small.stdout)==[
+        ("5","0","8"),("5","4","16"),("5","4","8")]
+    assert "MODEL , there was a young woman named Lily. Lily was a kind and" in small.stdout
     for invalid in ("", "0", "0128", "+128", "127", "2049", "128 ", "1e3", "999999999999999999999"):
         refused = sp.run(cmd,env=dict(env,K8_HOME_CTX=invalid),cwd=tmp,capture_output=True,timeout=10)
         assert refused.returncode==2 and b"Home context" in refused.stderr, refused
