@@ -183,6 +183,10 @@ test "$(printf '%s\n' "$chat" | grep -Fxc 'ASK BUDGET prompt=116 context=128 rem
 test "$(printf '%s\n' "$chat" | grep -Fxc 'ERR inference 3')" = 2
 printf '%s\n' "$chat" | grep -q '^USAGE prompt=81 reused=0 generated=8 '
 printf '%s\n' "$chat" | grep -q '^USAGE prompt=116 reused=88 generated=8 '
+fit=$(printf 'agent-fit 17 * 23\nagent-fit What is 29 * 37?\nquit\n' |
+        kern8-home --ctx 128 --q4 fitbudget /fixture/tiny.gguf "$expected")
+printf '%s\n' "$fit" | grep -Fx 'DIRECT CALC 391'
+printf '%s\n' "$fit" | grep -Fx 'ERR inference 3'
 for invalid in 0 0128 127 2049 +128; do
   if kern8-home --ctx "$invalid" smaller /fixture/tiny.gguf "$expected" </dev/null; then exit 1; fi
 done

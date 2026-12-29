@@ -3,10 +3,11 @@
 #include "home.c"
 #include <assert.h>
 
-static int turn, resets, source_test;
+static int turn, resets, source_test, fit_test;
 static const char *replies[]={"GET owner","NOTE answer 391","TASK unsafe x","/bin/sh"};
 int k8n_tokenize(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap,uint32_t *n) {
     (void)e;(void)chat;(void)ids;(void)cap;
+    if (fit_test) { *n=120;return 0; }
     if (source_test) {
         assert(strstr(s,"Source [doc1]: Bonn\nSource [doc2]: Ada Bonn UNKNOWN\nQuestion: Where?"));
         assert(!strstr(s,"private source"));
@@ -20,6 +21,11 @@ int k8n_tokenize(k8n_engine *e,const char *s,int chat,int32_t *ids,uint32_t cap,
 int k8n_generate(k8n_engine *e,const int32_t *ids,uint32_t n,uint32_t limit,
                  k8n_emit emit_fn,k8n_poll poll,void *user,k8n_stats *stats) {
     (void)e;(void)ids;(void)n;(void)limit;(void)poll;
+    if (fit_test) {
+        assert(limit==8);stats->generated=8;
+        const char *partial="NOTE unsafe partial";
+        return emit_fn(user,0,partial,(uint32_t)strlen(partial));
+    }
     const char *s=source_test==1?"Bonn":source_test==2?"private source":source_test==3?"UNKNOWN":replies[turn++];
     stats->eos=1;
     return emit_fn(user,0,s,(uint32_t)strlen(s));
@@ -138,6 +144,11 @@ int main(void) {
     assert(insert(&data,'R',"doc1","Bonn") && insert(&data,'R',"doc2","Ada Bonn UNKNOWN"));
     assert(insert(&data,'R',"doc3","private source"));
     mem.context=128;
+    strcpy(previous,"User: current");
+    fit_test=1;
+    run("agent-fit try");
+    assert(!*pending && !strcmp(previous,"User: current"));
+    fit_test=0;
     FILE *capture=tmpfile();
     assert(capture && !fflush(stdout));
     int stdout_fd=dup(STDOUT_FILENO);
