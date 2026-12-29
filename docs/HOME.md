@@ -161,6 +161,13 @@ kern8-home --q4 projekt /models/tinyllama.gguf 9fecc3b3cd76bba89d504f29b616eedf7
 ~~~
 
 Das Gastskript prüft den SHA-256-Wert und zieht 64 MiB vom verfügbaren RAM als Reserve ab. Die Schätzung umfasst die gemappte Modelldatei und geplante Decoder-Daten. Sie ist keine harte Betriebssystemgrenze. Das Medium während der Sitzung unverändert lassen. --q4 wählt den hybriden KV-Cache. Ohne diesen Schalter entscheidet der Planer. Maximal 2.048 Kontextpositionen, bei kleineren Modellen entsprechend weniger.
+Für knappen Arbeitsspeicher kann der Operator mit `--ctx 256` (128 bis 2048,
+Standard 2048) explizit einen kleineren Kontext wählen, zum Beispiel
+`kern8-home --ctx 256 --q4 projekt /models/tinyllama.gguf BEKANNTE_SHA256`.
+Der effektive Kontext und die KV-Bytes stehen unter `status`.
+Das reduziert den KV-Speicher, nicht die Modellgewichte; lange Prompts können
+damit früher abgelehnt werden. Nativ entspricht `K8_HOME_CTX=256` der Option.
+
 
 Unter Linux ohne Gast zuerst die Modelldatei selbst prüfen. Die native Host-Binärdatei erwartet absolute Dateipfade und ein positives RAM-Budget in MiB. Sie führt keine eigene Hashprüfung durch.
 

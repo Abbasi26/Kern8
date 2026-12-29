@@ -41,4 +41,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run.stdout.count("MATCH PAGE offset=0 shown=1 total=1 next=end")==2
     assert "UNKNOWN\nMATCH [manual_1] Site PC17 is Bonn." in run.stdout
     assert run.stdout.endswith("UNKNOWN\n")
+    # The same pinned model must use fewer KV bytes under a smaller context.
+    small = sp.run(cmd,env=dict(env,K8_HOME_CTX="256"),cwd=tmp,text=True,capture_output=True,
+                   timeout=120,check=True,input="status\nraw Once upon a time\nraw Once upon a time\nquit\n")
+    print(small.stdout)
+    assert "model=loaded ctx=256 kv=3 " in small.stdout
+    kv_bytes = int(re.search(r"kv_bytes=(\d+)",small.stdout)[1])
+    assert 0 < kv_bytes < 19126272
+    assert "USAGE prompt=5 reused=4 generated=8" in small.stdout
+    for invalid in ("", "0", "0128", "+128", "127", "2049", "128 ", "1e3", "999999999999999999999"):
+        refused = sp.run(cmd,env=dict(env,K8_HOME_CTX=invalid),cwd=tmp,capture_output=True,timeout=10)
+        assert refused.returncode==2 and b"Home context" in refused.stderr, refused
+    print("Explicit reduced context and actual KV reduction verified")
     print("Model selected arithmetic; native operands and result verified")

@@ -1037,7 +1037,20 @@ int main(int argc,char **argv) {
         const char *end;
         long long mib;
         if (argv[2][0]!='/' || !number(argv[3],&mib,&end) || *end || mib<1 || mib>1048576) return 2;
-        k8n_config cfg={sizeof cfg,CTX,0,0,K8N_AUTO,0,0};
+        /* Keep the stack tokenizer buffer bounded by CTX, but allow a smaller
+           resident context for an operator's measured memory budget. */
+        unsigned context=CTX;
+        const char *ctx=getenv("K8_HOME_CTX");
+        if (ctx) {
+            long long requested;
+            if (!*ctx || *ctx=='0' || ctx[strspn(ctx,"0123456789")] ||
+                !number(ctx,&requested,&end) || *end || requested<128 || requested>CTX) {
+                fputs("Home context must be a canonical integer from 128 to 2048\n",stderr);
+                return 2;
+            }
+            context=(unsigned)requested;
+        }
+        k8n_config cfg={sizeof cfg,context,0,0,K8N_AUTO,0,0};
         const char *kv=getenv("K8_HOME_KV");
         if (kv && !strcmp(kv,"q4")) cfg.kv=K8N_Q4;
         else if (kv && *kv) return 2;
