@@ -646,6 +646,28 @@ static int infer(const char *prompt,unsigned limit,int single,int fit) {
            stats.prompt,stats.reused,stats.generated,stats.total_us);
     return 1;
 }
+/* Operator-only raw completion controls. A budget inspection tokenizes
+   exactly the raw prompt without running inference or touching the KV cache. */
+static void budget(const char *prompt) {
+    int32_t ids[CTX];
+    uint32_t n=0;
+    if (!engine) {puts("ERR no model");return;}
+    if (!*prompt) {puts("ERR budget TEXT");return;}
+    int rc=k8n_tokenize(engine,prompt,0,ids,mem.context,&n);
+    if (rc) {printf("ERR inference %d\n",rc);return;}
+    printf("BUDGET prompt=%u context=%u remaining=%u completion_max=%u\n",
+           n,mem.context,mem.context-n,mem.context-n>256?256:mem.context-n);
+}
+static void complete(const char *args) {
+    const char *end;
+    long long limit;
+    if (*args=='0' || *args<'1' || *args>'9' ||
+        !number(args,&limit,&end) || *end!=' ' || !end[1] ||
+        limit<1 || limit>256) {
+        puts("ERR complete LIMIT TEXT (1-256)");return;
+    }
+    infer(end+1,(unsigned)limit,0,0);
+}
 /* The model has a deliberately smaller vocabulary than the operator.
    Proposals never modify state. Only the next operator command may commit. */
 static int tool(const char *text,char *out) {
@@ -924,6 +946,7 @@ static void help(void) {
          "rename OLD NEW | rename-source OLD NEW | remove-source PREFIX | promote KEY | unpin KEY\n"
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
+         "budget TEXT | complete LIMIT TEXT (1-256)\n"
          "capacity | progress [TEXT] | browse all|notes|pins|tasks|todo|done|sources OFFSET [TEXT]\n"
          "documents OFFSET | document PREFIX OFFSET | document-around KEY RADIUS\n"
          "recall TERMS | research TERMS | QUESTION\n"
@@ -968,6 +991,8 @@ static int command(char *s) {
     else if (!strcmp(s,"recall-source") || !strcmp(s,"research-source")) recall(arg,!strcmp(s,"research-source"),1,0);
     else if (!strcmp(s,"recall-page") || !strcmp(s,"recall-source-page")) recall(arg,0,!strcmp(s,"recall-source-page"),1);
     else if (!strcmp(s,"based")) based(arg);
+    else if (!strcmp(s,"budget")) budget(arg);
+    else if (!strcmp(s,"complete")) complete(arg);
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0,0);
     else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
     else if (edit(s,arg)) {
