@@ -3,7 +3,7 @@
 set -eu
 umask 077
 usage() {
-  echo 'Usage: kern8-vault audit /path/data.k8 SHA256 | kern8-vault [--store ID] export|recover SPACE /path/new.k8 | import EMPTY_SPACE /path/data.k8 SHA256 | compare SPACE /path/data.k8 SHA256 | ingest|replace-source|plan-ingest|plan-replace-source SPACE /path/source.txt PREFIX | ingest-tasks|plan-tasks SPACE /path/tasks.txt' >&2
+  echo 'Usage: kern8-vault audit /path/data.k8 SHA256 | kern8-vault [--store ID] export|recover|export-tasks SPACE /path/new.k8 | import EMPTY_SPACE /path/data.k8 SHA256 | compare SPACE /path/data.k8 SHA256 | ingest|replace-source|plan-ingest|plan-replace-source SPACE /path/source.txt PREFIX | ingest-tasks|plan-tasks SPACE /path/tasks.txt' >&2
   exit 2
 }
 [ "$#" -ge 3 ] || usage
@@ -31,7 +31,7 @@ case "$1" in
   ingest-tasks|plan-tasks)
     [ "$#" = 3 ] && [ -f "$path" ] && [ -d "$space" ] || usage
     exec /bin/k8home "$space" "$1" "$path" ;;
-  export|recover)
+  export|recover|export-tasks)
     [ "$#" = 3 ] && [ -d "$space" ] || usage
     /bin/k8home "$space" "$1" "$path"
     sha256sum "$path" ;;

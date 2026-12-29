@@ -275,6 +275,14 @@ def check_cold_home(direct, boot, fixture):
             "printf 'quit\\n' | kern8-home batch",
             "printf '\\357\\273\\277verify Inspect logs\\r\\nreview Check patch' > /tmp/tasks.txt && kern8-vault plan-tasks batch /tmp/tasks.txt && kern8-vault ingest-tasks batch /tmp/tasks.txt",
             '! kern8-vault ingest-tasks batch /tmp/tasks.txt',
+            "printf 'done verify\\nquit\\n' | kern8-home batch",
+            "kern8-vault export-tasks batch /tmp/open.txt && cat /tmp/open.txt",
+            "! kern8-vault export-tasks batch /tmp/open.txt",
+            "printf 'quit\\n' | kern8-home batchcopy",
+            "kern8-vault ingest-tasks batchcopy /tmp/open.txt",
+            "printf 'progress\\nquit\\n' | kern8-home batchcopy",
+            "printf 'open verify\\nquit\\n' | kern8-home batch",
+
             "printf 'progress\\nquit\\n' | kern8-home batch",
             "kern8-vault ingest cold /tmp/guide.txt discard",
             "printf 'remove-source discard\\nrecall-source discard site\\nquit\\n' | kern8-home cold",
@@ -287,6 +295,9 @@ def check_cold_home(direct, boot, fixture):
                 'INGEST PLAN mode=new remove=0 add=1 used=4 limit=128 free=124' not in export_log or
                 'TASK PLAN add=2 used=2 limit=128 free=126' not in export_log or
                 'Imported 2 open tasks' not in export_log or
+                'review Check patch' not in export_log or
+                'Imported 1 open tasks' not in export_log or
+                'PROGRESS total=1 open=1 done=0 percent=0' not in export_log or
                 'PROGRESS total=2 open=2 done=0 percent=0' not in export_log or
                 'DOCUMENT [manual] lines=1 first=1 last=1' not in export_log or
                 'DOCUMENT AROUND [manual_1] first=1 last=3 shown=1' not in export_log or
