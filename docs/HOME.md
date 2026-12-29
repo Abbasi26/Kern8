@@ -396,3 +396,19 @@ Sie erstellt keinen neuen Arbeitsbereich und ändert weder Zustand noch Snapshot
 Kollisionen, überlaufende Kapazität und unbekannte Ersetzungspräfixe werden
 abgewiesen. Die Vorschau ist keine Reservierung: Import und Ersetzung prüfen
 Datei und Zustand beim tatsächlichen Aufruf erneut.
+
+### Sicherung vor der Wiederherstellung prüfen
+
+```sh
+kern8-vault audit /backup/projekt.k8 HIER_DEN_SHA256_EINSETZEN
+```
+
+Der Operator prüft eine begrenzte private Kopie anhand des erwarteten SHA256
+und desselben strikten Parsers wie beim Import. Die Ausgabe enthält nur
+Datensatzanzahl, freie Plätze und Typenzahlen, keine Schlüssel oder Inhalte.
+Es wird kein Workspace angelegt oder geändert. Eine leere, beschädigte oder
+nicht zum Hash passende Sicherung wird abgelehnt. Beim tatsächlichen Import
+wird erneut geprüft; die Vorschau ist keine Reservierung oder Authentizitätsgarantie.
+
+Nativ unter Linux prüft `k8home audit /absoluter/pfad.k8` dieselbe Struktur
+ohne Hashprüfung; für den Hash-gebundenen Ablauf den Vault-Befehl verwenden.

@@ -355,7 +355,7 @@ static void query(const char *op,const char *arg,char *out) {
 }
 /* Shared record capacity: every source line consumes one slot, not one
    document. Never print record contents, invoke inference or edit storage. */
-static void capacity(void) {
+static void capacity(const char *label) {
     unsigned notes=0,pins=0,open=0,done=0,sources=0;
     for (unsigned i=0;i<data.count;++i) {
         switch (data.entries[i].kind) {
@@ -366,8 +366,8 @@ static void capacity(void) {
         case 'R': ++sources; break;
         }
     }
-    printf("CAPACITY used=%u limit=%u free=%u notes=%u pins=%u open=%u done=%u source_lines=%u\n",
-           data.count,(unsigned)CAP,(unsigned)CAP-data.count,notes,pins,open,done,sources);
+    printf("%s used=%u limit=%u free=%u notes=%u pins=%u open=%u done=%u source_lines=%u\n",
+           label,data.count,(unsigned)CAP,(unsigned)CAP-data.count,notes,pins,open,done,sources);
 }
 /* Operator-only task totals, using the same literal filter as browse. */
 static void progress(const char *term) {
@@ -891,7 +891,7 @@ static int command(char *s) {
     } else if ((!strcmp(s,"find") || !strcmp(s,"get")) && *arg) {
         query(s,arg,out);puts(out);
     } else if (!strcmp(s,"calc")) puts(calc(arg,out)?out:"ERR calculation");
-    else if (!strcmp(s,"capacity") && !*arg) capacity();
+    else if (!strcmp(s,"capacity") && !*arg) capacity("CAPACITY");
     else if (!strcmp(s,"progress")) progress(arg);
     else if (!strcmp(s,"browse")) browse(arg);
     else if (!strcmp(s,"documents")) documents(arg);
@@ -910,6 +910,16 @@ static int command(char *s) {
 }
 #ifndef HOME_TEST
 int main(int argc,char **argv) {
+    /* Audit a standalone backup independently of any workspace. The OS
+       launcher verifies the digest of a bounded private copy first. */
+    if (argc==3 && !strcmp(argv[1],"audit")) {
+        if (argv[2][0]!='/' || !load_book(argv[2],&data,0) || !data.count) {
+            fputs("Invalid workspace backup\n",stderr);
+            return 2;
+        }
+        capacity("BACKUP");
+        return 0;
+    }
     int plan=argc==5 && (!strcmp(argv[2],"plan-ingest") || !strcmp(argv[2],"plan-replace-source"));
     if ((argc!=2 && argc!=4 && !(argc==5 && (plan || !strcmp(argv[2],"ingest") || !strcmp(argv[2],"replace-source")))) || !key_ok(argv[1])) return 2;
     umask(077);

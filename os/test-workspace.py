@@ -613,3 +613,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert home('book','plan-ingest',doc,'full')=='INGEST PLAN mode=new remove=0 add=125 used=128 limit=128 free=0\n'
     assert state.read_bytes()==saved
 print('Read-only exact ingest and replacement planning, capacity and conflicts OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    backup = root/'backup.k8'
+    original = b'K8HOME1\nN n confidential\nP p hidden\nT t open\nD d done\nR doc_1 secret\nEND\n'
+    backup.write_bytes(original)
+    out = home('audit',backup)
+    assert out == 'BACKUP used=5 limit=128 free=123 notes=1 pins=1 open=1 done=1 source_lines=1\n'
+    assert list(root.iterdir()) == [backup] and backup.read_bytes()==original
+    for bad in (original[:-1],original+b'extra\n',b'K8HOME1\nEND\n',b'K8HOME1\nN n first\nN n second\nEND\n',b'K8HOME1\nX x bad\nEND\n'):
+        backup.write_bytes(bad)
+        assert not home('audit',backup,status=2)
+        assert backup.read_bytes()==bad and list(root.iterdir())==[backup]
+    backup.write_bytes(original)
+    (root/'link').symlink_to(backup)
+    assert not home('audit',root/'link',status=2)
+    assert not home('audit','backup.k8',status=2)
+print('Read-only backup audit, strict parser and private metadata OK')
