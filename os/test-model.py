@@ -76,6 +76,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert chat.stdout.count("ERR ask-limit LIMIT QUESTION (1-96)\n")==4
     assert "ERR ask-budget QUESTION\n" in chat.stdout
     print("Explicit conversational budget, refusal and preserved history verified")
+    fit = sp.run(cmd,env=dict(env,K8_HOME_CTX="160"),cwd=tmp,text=True,capture_output=True,
+                 timeout=120,check=True,input="delete plan\nreset\nagent What is 29 * 37?\nagent-fit What is 29 * 37?\nquit\n")
+    print(fit.stdout)
+    assert fit.stdout.count("ERR inference 3\n")==1
+    assert "AGENT BUDGET prompt=104 context=160 limit=56" in fit.stdout
+    assert "INPUT 29 * 37\nTOOL 1073\n" in fit.stdout
+    assert "PROPOSAL" not in fit.stdout
     for invalid in ("", "0", "0128", "+128", "127", "2049", "128 ", "1e3", "999999999999999999999"):
         refused = sp.run(cmd,env=dict(env,K8_HOME_CTX=invalid),cwd=tmp,capture_output=True,timeout=10)
         assert refused.returncode==2 and b"Home context" in refused.stderr, refused

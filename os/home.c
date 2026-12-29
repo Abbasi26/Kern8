@@ -627,6 +627,7 @@ static int infer(const char *prompt,unsigned limit,int single,int fit) {
     int rc=k8n_tokenize(engine,prompt,0,ids,mem.context,&n);
     if (!rc && fit && limit>mem.context-n) limit=mem.context-n;
     if (!rc && !limit) rc=K8N_CONTEXT;
+    if (!rc && fit==2) printf("AGENT BUDGET prompt=%u context=%u limit=%u\n",n,mem.context,limit);
     if (!rc) rc=k8n_generate(engine,ids,n,limit,emit,NULL,&a,&stats);
     if (rc==K8N_CANCELLED && a.stop) rc=0;
     if (rc) {printf("ERR inference %d\n",rc);return 0;}
@@ -733,7 +734,7 @@ static void ask_budget(const char *question) {
     printf("ASK BUDGET prompt=%u context=%u remaining=%u answer_max=%u\n",
            n,mem.context,remaining,remaining>96?96:remaining);
 }
-static void ask(const char *question,int tools,unsigned limit) {
+static void ask(const char *question,int tools,unsigned limit,int fit) {
     char prompt[4*OUT],result[OUT];
     if (tools && (!strncmp(question,"CALC ",5) ||
                   (*question && !question[strspn(question,"0123456789 +-*/%")]))) {
@@ -742,9 +743,9 @@ static void ask(const char *question,int tools,unsigned limit) {
         return;
     }
     if (!question_prompt(question,tools,prompt,sizeof prompt)) return;
-    if (tools) previous[0]=0;
+    if (tools && !fit) previous[0]=0;
     for (unsigned step=0;step<3;++step) {
-        if (!infer(prompt,limit,tools,0)) return;
+        if (!infer(prompt,limit,tools,fit)) return;
         previous[0]=0;
         if (!tools) break;
         printf("MODEL %s\n",last);
@@ -972,7 +973,7 @@ static void help(void) {
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "budget TEXT | complete LIMIT TEXT (1-256)\n"
-         "ask-budget QUESTION | ask-limit LIMIT QUESTION (1-96)\n"
+         "ask-budget QUESTION | ask-limit LIMIT QUESTION (1-96) | agent-fit QUESTION\n"
          "capacity | progress [TEXT] | browse all|notes|pins|tasks|todo|done|sources OFFSET [TEXT]\n"
          "documents OFFSET | document PREFIX OFFSET | document-around KEY RADIUS\n"
          "recall TERMS | research TERMS | QUESTION\n"
@@ -1025,9 +1026,10 @@ static int command(char *s) {
         unsigned limit;
         const char *question=completion_args(arg,96,&limit);
         if (!question) puts("ERR ask-limit LIMIT QUESTION (1-96)");
-        else ask(question,0,limit);
+        else ask(question,0,limit,0);
     }
-    else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"),96);
+    else if (!strcmp(s,"agent-fit") && *arg) ask(arg,1,96,2);
+    else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"),96,0);
     else if (edit(s,arg)) {
         puts("OK saved");
     } else puts("ERR command or storage");
