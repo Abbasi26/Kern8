@@ -175,6 +175,14 @@ printf '%s\n' "$small" | grep -Fx 'ERR inference 3'
 printf '%s\n' "$small" | grep -Fx 'ERR complete LIMIT TEXT (1-256)'
 printf '%s\n' "$small" | grep -q '^USAGE prompt=5 reused=4 generated=16 '
 printf '%s\n' "$small" | grep -q '^USAGE prompt=5 reused=4 generated=8 '
+chat=$(printf 'pin plan The local workspace has notes about the city of Bonn and its nearby railway station.\nask-budget Where is the city?\nask Where is the city?\nask-limit 8 Where is the city?\nask-budget What about the station?\nask-limit 96 What about the station?\nask-budget What about the station?\nask-limit 8 What about the station?\nquit\n' |
+        kern8-home --ctx 128 --q4 chatbudget /fixture/tiny.gguf "$expected")
+printf '%s\n' "$chat"
+printf '%s\n' "$chat" | grep -Fx 'ASK BUDGET prompt=81 context=128 remaining=47 answer_max=47'
+test "$(printf '%s\n' "$chat" | grep -Fxc 'ASK BUDGET prompt=116 context=128 remaining=12 answer_max=12')" = 2
+test "$(printf '%s\n' "$chat" | grep -Fxc 'ERR inference 3')" = 2
+printf '%s\n' "$chat" | grep -q '^USAGE prompt=81 reused=0 generated=8 '
+printf '%s\n' "$chat" | grep -q '^USAGE prompt=116 reused=88 generated=8 '
 for invalid in 0 0128 127 2049 +128; do
   if kern8-home --ctx "$invalid" smaller /fixture/tiny.gguf "$expected" </dev/null; then exit 1; fi
 done

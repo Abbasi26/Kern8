@@ -60,6 +60,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert re.findall(r"USAGE prompt=(\d+) reused=(\d+) generated=(\d+)",small.stdout)==[
         ("5","0","8"),("5","4","16"),("5","4","8")]
     assert "MODEL , there was a young woman named Lily. Lily was a kind and" in small.stdout
+    # Unlike raw budget, ask-budget includes pins and prior conversation.
+    chat = sp.run(cmd,env=dict(env,K8_HOME_CTX="128"),cwd=tmp,text=True,capture_output=True,
+                  timeout=120,check=True,input="pin plan The local workspace has notes about the city of Bonn and its nearby railway station.\n"
+                        "ask-budget Where is the city?\nask Where is the city?\nask-limit 8 Where is the city?\n"
+                        "ask-budget What about the station?\nask-limit 96 What about the station?\n"
+                        "ask-budget What about the station?\nask-limit 8 What about the station?\n"
+                        "ask-limit 0 invalid\nask-limit 097 invalid\nask-limit 97 invalid\nask-limit 8\nask-budget\nquit\n")
+    print(chat.stdout)
+    assert re.findall(r"ASK BUDGET prompt=(\d+) context=128 remaining=(\d+) answer_max=(\d+)",chat.stdout)==[
+        ("34","94","94"),("54","74","74"),("54","74","74")]
+    assert re.findall(r"USAGE prompt=(\d+) reused=(\d+) generated=(\d+)",chat.stdout)==[
+        ("34","0","8"),("54","41","8")]
+    assert chat.stdout.count("ERR inference 3\n")==2
+    assert chat.stdout.count("ERR ask-limit LIMIT QUESTION (1-96)\n")==4
+    assert "ERR ask-budget QUESTION\n" in chat.stdout
+    print("Explicit conversational budget, refusal and preserved history verified")
     for invalid in ("", "0", "0128", "+128", "127", "2049", "128 ", "1e3", "999999999999999999999"):
         refused = sp.run(cmd,env=dict(env,K8_HOME_CTX=invalid),cwd=tmp,capture_output=True,timeout=10)
         assert refused.returncode==2 and b"Home context" in refused.stderr, refused

@@ -658,15 +658,20 @@ static void budget(const char *prompt) {
     printf("BUDGET prompt=%u context=%u remaining=%u completion_max=%u\n",
            n,mem.context,mem.context-n,mem.context-n>256?256:mem.context-n);
 }
-static void complete(const char *args) {
+static const char *completion_args(const char *args,unsigned max,unsigned *out) {
     const char *end;
     long long limit;
     if (*args=='0' || *args<'1' || *args>'9' ||
         !number(args,&limit,&end) || *end!=' ' || !end[1] ||
-        limit<1 || limit>256) {
-        puts("ERR complete LIMIT TEXT (1-256)");return;
-    }
-    infer(end+1,(unsigned)limit,0,0);
+        limit<1 || limit>max) return NULL;
+    *out=(unsigned)limit;
+    return end+1;
+}
+static void complete(const char *args) {
+    unsigned limit;
+    const char *prompt=completion_args(args,256,&limit);
+    if (!prompt) {puts("ERR complete LIMIT TEXT (1-256)");return;}
+    infer(prompt,limit,0,0);
 }
 /* The model has a deliberately smaller vocabulary than the operator.
    Proposals never modify state. Only the next operator command may commit. */
@@ -700,27 +705,47 @@ static int expression(const char *q,char *dest) {
     dest[end-start]=0;
     return strpbrk(dest+1,"+-*/%")!=NULL;
 }
-static void ask(const char *question,int tools) {
-    char pins[OUT],prompt[4*OUT],result[OUT];
-    if (tools && (!strncmp(question,"CALC ",5) ||
-                  (*question && !question[strspn(question,"0123456789 +-*/%")]))) {
-        if (calc(question[0]=='C'?question+5:question,result)) printf("DIRECT CALC %s\n",result);
-        else puts("ERR calculation");
-        return;
-    }
+static int question_prompt(const char *question,int tools,char *prompt,size_t cap) {
+    char pins[OUT];
     query("pins","",pins);
     if (strlen(pins)>=OUT-KEY-VALUE-12) {
-        puts("ERR excessive pinned context");return;
+        puts("ERR excessive pinned context");return 0;
     }
     const char *rules=tools ?
         "Return a final answer or one exact command: GET key, FIND word, TASKS, "
         "= integer op integer, NOTE key text, TASK key text.\n"
         "User: What is 6 * 9?\nAssistant: = 6 * 9\n"
         "User: What is 43 + 8?\nAssistant: = 43 + 8\n":"";
-    snprintf(prompt,sizeof prompt,"%sMemory: %s\n%sUser: %s\nAssistant:",rules,pins,previous,question);
-    previous[0]=0;
+    int n=snprintf(prompt,cap,"%sMemory: %s\n%sUser: %s\nAssistant:",rules,pins,previous,question);
+    if (n<0 || (size_t)n>=cap) {puts("ERR question context");return 0;}
+    return 1;
+}
+static void ask_budget(const char *question) {
+    char prompt[4*OUT];
+    int32_t ids[CTX];
+    uint32_t n=0;
+    if (!engine) {puts("ERR no model");return;}
+    if (!*question) {puts("ERR ask-budget QUESTION");return;}
+    if (!question_prompt(question,0,prompt,sizeof prompt)) return;
+    int rc=k8n_tokenize(engine,prompt,0,ids,mem.context,&n);
+    if (rc) {printf("ERR inference %d\n",rc);return;}
+    unsigned remaining=mem.context-n;
+    printf("ASK BUDGET prompt=%u context=%u remaining=%u answer_max=%u\n",
+           n,mem.context,remaining,remaining>96?96:remaining);
+}
+static void ask(const char *question,int tools,unsigned limit) {
+    char prompt[4*OUT],result[OUT];
+    if (tools && (!strncmp(question,"CALC ",5) ||
+                  (*question && !question[strspn(question,"0123456789 +-*/%")]))) {
+        if (calc(question[0]=='C'?question+5:question,result)) printf("DIRECT CALC %s\n",result);
+        else puts("ERR calculation");
+        return;
+    }
+    if (!question_prompt(question,tools,prompt,sizeof prompt)) return;
+    if (tools) previous[0]=0;
     for (unsigned step=0;step<3;++step) {
-        if (!infer(prompt,96,tools,0)) return;
+        if (!infer(prompt,limit,tools,0)) return;
+        previous[0]=0;
         if (!tools) break;
         printf("MODEL %s\n",last);
         char expr[LINE];
@@ -947,6 +972,7 @@ static void help(void) {
          "done-many KEY[,KEY] | open-many KEY[,KEY] (max 8)\n"
          "calc 17 * 23 | status | raw TEXT | ask TEXT | agent TEXT | reset\n"
          "budget TEXT | complete LIMIT TEXT (1-256)\n"
+         "ask-budget QUESTION | ask-limit LIMIT QUESTION (1-96)\n"
          "capacity | progress [TEXT] | browse all|notes|pins|tasks|todo|done|sources OFFSET [TEXT]\n"
          "documents OFFSET | document PREFIX OFFSET | document-around KEY RADIUS\n"
          "recall TERMS | research TERMS | QUESTION\n"
@@ -994,7 +1020,14 @@ static int command(char *s) {
     else if (!strcmp(s,"budget")) budget(arg);
     else if (!strcmp(s,"complete")) complete(arg);
     else if (!strcmp(s,"raw") && *arg) infer(arg,8,0,0);
-    else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"));
+    else if (!strcmp(s,"ask-budget")) ask_budget(arg);
+    else if (!strcmp(s,"ask-limit")) {
+        unsigned limit;
+        const char *question=completion_args(arg,96,&limit);
+        if (!question) puts("ERR ask-limit LIMIT QUESTION (1-96)");
+        else ask(question,0,limit);
+    }
+    else if ((!strcmp(s,"ask") || !strcmp(s,"agent")) && *arg) ask(arg,!strcmp(s,"agent"),96);
     else if (edit(s,arg)) {
         puts("OK saved");
     } else puts("ERR command or storage");
