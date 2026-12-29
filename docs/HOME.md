@@ -456,3 +456,19 @@ Der Import legt alle Aufgaben als offen in einem atomaren Schreibvorgang an.
 Bestehende Einträge und ein vorheriger Snapshot bleiben unverändert. Die
 Planung reserviert keinen Platz; die Datei wird beim Import neu validiert.
 Nur für Betreiber, nicht als Modellwerkzeug verfügbar.
+
+
+### Offene Aufgaben gezielt weitergeben
+
+`kern8-vault export-tasks projekt /backup/offen.txt` schreibt nur offene
+Aufgaben (Schlüssel und UTF-8-Text), keine erledigten Aufgaben, Notizen,
+Pins oder Dokumente. Die Datei enthält ausschließlich Aufgaben im Format
+des `ingest-tasks`-Imports. Der Befehl erzeugt keine Datei bei leerer
+Auswahl oder wenn die Liste das Importlimit von 64 KiB überschreitet.
+Bestehende Zieldateien oder symbolische Links werden nicht überschrieben.
+Die Arbeitsfläche und ihr Snapshot bleiben unverändert.
+
+Nativ: `k8home projekt export-tasks /absoluter/pfad/offen.txt`.
+Nur der Operator führt den Export bewusst aus; Zielmedien können
+vertrauliche Aufgabentexte enthalten. Vor einer Übertragung Empfänger und
+Inhalt prüfen. Die OS-Variante meldet den SHA-256-Wert der neuen Datei.

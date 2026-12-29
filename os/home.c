@@ -139,8 +139,20 @@ static int document_row(const item *r,const char *prefix) {
 #ifndef HOME_TEST
 /* Publish a fresh backup only. Never truncate an existing operator file.
    Keep the same directory descriptor through creation, cleanup and sync. */
-static int export_book(const char *path,const book *b) {
+static int export_book(const char *path,const book *b,int tasks) {
     if (*path!='/' || !b->count) return 2;
+    unsigned selected=0;
+    size_t bytes=0;
+    if (tasks) {
+        for (unsigned i=0;i<b->count;++i) {
+            const item *r=&b->entries[i];
+            if (r->kind!='T') continue;
+            bytes+=strlen(r->key)+strlen(r->text)+2;
+            ++selected;
+        }
+        /* The result must fit the corresponding bounded task-list import. */
+        if (!selected || bytes>65536) return 2;
+    }
     const char *leaf=strrchr(path,'/')+1;
     char *parent=strndup(path,(size_t)(leaf-path));
     if (!parent) return 2;
@@ -149,7 +161,20 @@ static int export_book(const char *path,const book *b) {
     if (dir<0) return 2;
     int fd=openat(dir,leaf,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
     if (fd<0) {close(dir);return 2;}
-    int ok=write_book(fd,b);
+    int ok;
+    if (tasks) {
+        FILE *f=fdopen(fd,"w");
+        if (!f) {close(fd);ok=0;}
+        else {
+            ok=1;
+            for (unsigned i=0;i<b->count && ok;++i) {
+                const item *r=&b->entries[i];
+                if (r->kind=='T') ok=fprintf(f,"%s %s\n",r->key,r->text)>0;
+            }
+            ok=ok && !fflush(f) && !fsync(fd);
+            ok=!fclose(f) && ok;
+        }
+    } else ok=write_book(fd,b);
     if (!ok) unlinkat(dir,leaf,0);
     sync_directory(dir);
     return ok ? 0 : 2;
@@ -966,7 +991,8 @@ int main(int argc,char **argv) {
     if ((argc!=2 && argc!=4 && !(argc==5 && (plan || !strcmp(argv[2],"ingest") || !strcmp(argv[2],"replace-source")))) || !key_ok(argv[1])) return 2;
     umask(077);
     int recovery=argc==4 && !strcmp(argv[2],"recover");
-    int exporting=argc==4 && !strcmp(argv[2],"export");
+    int task_export=argc==4 && !strcmp(argv[2],"export-tasks");
+    int exporting=argc==4 && (!strcmp(argv[2],"export") || task_export);
     int comparing=argc==4 && !strcmp(argv[2],"compare");
     int task_batch=argc==4 && (!strcmp(argv[2],"ingest-tasks") || !strcmp(argv[2],"plan-tasks"));
     if (!recovery && !exporting && !plan && !comparing && !task_batch) {
@@ -1000,7 +1026,7 @@ int main(int argc,char **argv) {
                data.count,backup.count,added,removed,changed,identical);
         return 0;
     }
-    if (exporting || recovery) return export_book(argv[3],&data);
+    if (exporting || recovery) return export_book(argv[3],&data,task_export);
     if (argc==4 && !strcmp(argv[2],"import")) {
         if (argv[3][0]!='/' || data.count || !load_book(argv[3],&data,0) ||
             !data.count || !save("state",&data)) return 2;

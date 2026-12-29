@@ -692,3 +692,34 @@ with tempfile.TemporaryDirectory() as tmp:
     home('project','ingest-tasks',tasks)
     assert 'used=128/128' in home('project',stdin=b'status\n')
 print('Atomic task-list import and planning, capacity and conflicts OK')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    target=root/'open.txt'
+    home('missing','export-tasks',target,status=2)
+    assert not target.exists() and not (root/'missing').exists()
+    home('work',stdin='note private Nicht teilen\ntask check Größe prüfen\ntask done Already finished\ndone done\npin site Secret\ntask review Check patch\nsnapshot\n'.encode())
+    state=root/'work/state'
+    snapshot=root/'work/snapshot'
+    before=(state.read_bytes(),snapshot.read_bytes())
+    home('work','export-tasks',target)
+    expected='check Größe prüfen\nreview Check patch\n'.encode()
+    assert target.read_bytes()==expected and (target.stat().st_mode & 0o777)==0o600
+    home('work','export-tasks',target,status=2)
+    assert target.read_bytes()==expected
+    link=root/'link'
+    link.symlink_to(target)
+    home('work','export-tasks',link,status=2)
+    assert target.read_bytes()==expected and link.is_symlink()
+    assert before==(state.read_bytes(),snapshot.read_bytes())
+    home('copy')
+    home('copy','ingest-tasks',target)
+    assert 'T check Größe prüfen | T review Check patch' in home('copy',stdin=b'tasks\n')
+    home('work',stdin=b'done-many check,review\n')
+    empty=root/'empty.txt'
+    home('work','export-tasks',empty,status=2)
+    assert not empty.exists()
+    home('full',stdin=''.join(f'task {i:032d} '+('x'*512)+'\n' for i in range(128)).encode())
+    home('full','export-tasks',empty,status=2)
+    assert not empty.exists()
+print('Open-task export, privacy, import round trip and bounded no-overwrite OK')
