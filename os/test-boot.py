@@ -301,6 +301,9 @@ def check_cold_home(direct, boot, fixture):
         restore_log = session([
             mount + ' && mount -t vfat -o ro,nosuid,nodev,noexec /dev/vdb /backup',
             'test ! -e /run/home/cold && echo K8_COLD_EMPTY_RAM',
+            f'! kern8-vault audit /backup/work.k8 {"0"*64}',
+            'test ! -e /run/home/cold',
+            f'kern8-vault audit /backup/work.k8 {digest}',
             f'! kern8-vault import cold /backup/work.k8 {"0"*64}',
             'test ! -e /run/home/cold',
             f'kern8-vault import cold /backup/work.k8 {digest}',
@@ -308,6 +311,7 @@ def check_cold_home(direct, boot, fixture):
             f"printf 'list\\ncapacity\\nstatus\\nraw Once upon a time\\nquit\\n' | kern8-home --q4 cold /models/tiny.gguf {model_sha}",
             'umount /backup && umount /models'], 'on')
         expected = {'K8_COLD_EMPTY_RAM',
+                    'BACKUP used=4 limit=128 free=124 notes=1 pins=1 open=0 done=1 source_lines=1',
                     'N device PC17 | P site Bonn | D audit Inspect | R manual_1 Site PC17 is Bonn.'}
         if (not expected <= set(restore_log) or
                 not any(line.startswith('HOME used=4/128 model=loaded ') for line in restore_log) or
